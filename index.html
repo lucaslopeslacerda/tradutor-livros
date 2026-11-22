@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tradutor de Livros</title>
+<meta name="description" content="Tradutor de livros PDF e EPUB com o Claude: livros de mil páginas, glossário consistente, modo técnico, fórmulas e tabelas por imagem, PDF bilingue e EPUB.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap" rel="stylesheet">
+<style>
+/* Layout: uma coluna de leitura (~68ch) com faixas largas para o diagrama do pipeline e as capturas; secções numeradas como as etapas da própria ferramenta. */
+:root{
+  --paper:#eef2f6;
+  --surface:#ffffff;
+  --ink:#152230;
+  --muted:#596878;
+  --line:#d5dde6;
+  --accent:#1f4fd1;
+  --accent-soft:#e4ebfb;
+  --vision:#7a3fb5;
+  --vision-soft:#f1e9fb;
+  --ok:#1b7a4c;
+  --display:"Newsreader", Georgia, "Times New Roman", serif;
+  --body:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --on-accent:#ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --paper:#0e141b; --surface:#151d27; --ink:#e4eaf1; --muted:#97a4b2; --line:#283442;
+    --accent:#86a8ff; --accent-soft:#1b2742; --vision:#c39af0; --vision-soft:#2a1f3b; --ok:#5ec598; --on-accent:#0e141b;
+    color-scheme: dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:16px/1.6 var(--body)}
+a{color:var(--accent)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+.read{max-width:68ch}
+header.hero{padding:64px 0 40px;display:grid;gap:18px}
+.kicker{font:500 .85rem var(--mono);color:var(--accent);letter-spacing:.02em}
+h1{font:600 clamp(2.2rem,5vw,3.4rem)/1.05 var(--display);margin:0;text-wrap:balance;max-width:18ch}
+.lead{font-size:1.15rem;color:var(--muted);margin:0;max-width:60ch}
+.cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn:hover{border-color:var(--accent)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.fine{font-size:.88rem;color:var(--muted);margin:0}
+section{padding:40px 0;border-top:1px solid var(--line);display:grid;gap:18px}
+.sec-head{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+.sec-head .n{font:500 .9rem var(--mono);color:var(--accent)}
+h2{font:600 1.75rem/1.2 var(--display);margin:0;text-wrap:balance}
+h3{font:600 1.05rem/1.3 var(--body);margin:0}
+p{margin:0}
+.diagram{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;overflow-x:auto}
+.diagram svg{display:block;min-width:820px;width:100%;height:auto}
+.diagram text{font-family:var(--body)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;display:grid;gap:8px;align-content:start}
+.card p{color:var(--muted);font-size:.95rem}
+.tag{justify-self:start;font:500 .75rem var(--mono);padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.tag.v{border-color:var(--vision);color:var(--vision)}
+.steps{display:grid;gap:22px;counter-reset:s}
+.step{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:22px;align-items:start}
+.step .txt{display:grid;gap:8px}
+.step .txt h3::before{counter-increment:s;content:counter(s) ". ";color:var(--accent)}
+.step .txt p,.step .txt li{color:var(--muted)}
+.step ul{margin:0;padding-left:1.1em}
+figure{margin:0}
+.shot{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:var(--surface)}
+figcaption{font-size:.85rem;color:var(--muted);margin-top:6px}
+pre.gloss{font:400 .88rem/1.6 var(--mono);background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px;margin:0;overflow-x:auto}
+pre.gloss .c{color:var(--muted)}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.vs div{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+.vs b{display:block;font:500 .8rem var(--mono);color:var(--muted);margin-bottom:6px}
+.vs .bad{border-color:#c98c86}
+.vs .good{border-color:var(--vision)}
+.vs code{font:400 .9rem var(--mono);white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;font-size:.93rem;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;background:var(--accent-soft)}
+td:first-child{font-weight:500;white-space:nowrap}
+.tablewrap{overflow-x:auto}
+details{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+details+details{margin-top:8px}
+summary{cursor:pointer;font-weight:600}
+details p{color:var(--muted);margin-top:8px}
+.note{border:1px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:12px 16px;font-size:.95rem}
+footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);font-size:.88rem;display:grid;gap:6px}
+@media (max-width:760px){
+  .step{grid-template-columns:1fr}
+  .vs{grid-template-columns:1fr}
+  header.hero{padding-top:40px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <span class="kicker">PDF · EPUB · até mil páginas</span>
+  <h1>Tradutor de Livros</h1>
+  <p class="lead">Traduz livros inteiros com o Claude, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://claude.ai/artifact/Cs1irnwcrmT94m7osaYqG6">Abrir o tradutor no Claude</a>
+    <a class="btn" href="https://github.com/lucaslopeslacerda/tradutor-livros">Ver o código</a>
+  </div>
+  <p class="fine">A tradução corre dentro do Claude e usa o limite do teu plano: não há chave de API nem custos extra.</p>
+</header>
+
+<section aria-labelledby="como-funciona">
+  <div class="sec-head"><span class="n">00</span><h2 id="como-funciona">Como funciona, num relance</h2></div>
+  <div class="diagram" role="img" aria-label="Diagrama: o livro é lido, dividido em blocos de texto ou páginas com imagem, traduzido pelo Claude com o glossário, revisto e exportado em PDF, PDF bilingue, EPUB ou TXT">
+    <svg viewBox="0 0 1010 300" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+      </defs>
+      <g style="color:var(--muted)" stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+        <path d="M128,150 L168,150"/>
+        <path d="M300,150 C330,150 330,92 360,92"/>
+        <path d="M300,150 C330,150 330,208 360,208"/>
+        <path d="M500,92 C530,92 530,150 560,150"/>
+        <path d="M500,208 C530,208 530,150 560,150"/>
+        <path d="M700,150 L740,150"/>
+        <path d="M860,150 C880,150 880,60 900,60"/>
+        <path d="M860,150 C880,150 880,120 900,120"/>
+        <path d="M860,150 C880,150 880,180 900,180"/>
+        <path d="M860,150 C880,150 880,240 900,240"/>
+      </g>
+      <g stroke-width="1.5">
+        <rect x="16" y="118" width="112" height="64" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="72" y="146" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Livro</text>
+        <text x="72" y="166" text-anchor="middle" font-size="12" fill="var(--muted)">PDF ou EPUB</text>
+
+        <rect x="168" y="110" width="132" height="80" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="234" y="140" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Leitura</text>
+        <text x="234" y="160" text-anchor="middle" font-size="12" fill="var(--muted)">parágrafos e</text>
+        <text x="234" y="176" text-anchor="middle" font-size="12" fill="var(--muted)">deteção de fórmulas</text>
+
+        <rect x="360" y="60" width="140" height="64" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+        <text x="430" y="88" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Blocos de texto</text>
+        <text x="430" y="108" text-anchor="middle" font-size="12" fill="var(--muted)">~3 páginas cada</text>
+
+        <rect x="360" y="176" width="140" height="64" rx="10" fill="var(--vision-soft)" stroke="var(--vision)"/>
+        <text x="430" y="204" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Páginas-imagem</text>
+        <text x="430" y="224" text-anchor="middle" font-size="12" fill="var(--muted)">fórmulas · tabelas</text>
+
+        <rect x="560" y="104" width="140" height="92" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/>
+        <text x="630" y="134" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Claude</text>
+        <text x="630" y="154" text-anchor="middle" font-size="12" fill="var(--muted)">+ glossário</text>
+        <text x="630" y="170" text-anchor="middle" font-size="12" fill="var(--muted)">+ contexto anterior</text>
+        <text x="630" y="186" text-anchor="middle" font-size="12" fill="var(--muted)">pausa no limite</text>
+
+        <rect x="740" y="118" width="120" height="64" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="800" y="146" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Rever</text>
+        <text x="800" y="166" text-anchor="middle" font-size="12" fill="var(--muted)">lado a lado</text>
+      </g>
+      <g font-size="13" font-weight="600" fill="var(--ink)">
+        <text x="906" y="64">PDF</text>
+        <text x="906" y="124">PDF bilingue</text>
+        <text x="906" y="184">EPUB</text>
+        <text x="906" y="244">TXT</text>
+      </g>
+      <path d="M630,104 C630,40 430,30 430,58" fill="none" stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#ar)" style="color:var(--ok)"/>
+      <text x="530" y="30" text-anchor="middle" font-size="12" fill="var(--ok)">termos novos voltam para o glossário</text>
+    </svg>
+  </div>
+</section>
+
+<section aria-labelledby="como-usar">
+  <div class="sec-head"><span class="n">01</span><h2 id="como-usar">Como usar</h2></div>
+  <div class="steps">
+    <div class="step">
+      <div class="txt">
+        <h3>Carregar o livro</h3>
+        <p>Abre o tradutor no Claude e arrasta o PDF ou o EPUB para a etapa 1. O ficheiro é lido no teu browser.</p>
+        <ul>
+          <li>PDFs com texto selecionável funcionam diretamente.</li>
+          <li>PDFs digitalizados são lidos pelo modo visão.</li>
+          <li>Os livros já começados aparecem em "Livros em curso".</li>
+        </ul>
+      </div>
+      <div class="note">Os livros que já começaste aparecem numa lista e continuam de onde ficaram, sem precisares do ficheiro, exceto para as páginas com imagem e para o PDF bilingue.</div>
+    </div>
+    <div class="step">
+      <div class="txt">
+        <h3>Preparar: idioma, tipo de livro e glossário</h3>
+        <p>Escolhe o idioma de destino, incluindo a distinção entre português de Portugal e do Brasil, e o tipo de livro. Para manuais, escolhe <b>Técnico ou científico</b> e indica a área.</p>
+        <p>Depois carrega em <b>Gerar glossário</b>: a ferramenta procura no livro inteiro os nomes e termos que se repetem, e o Claude propõe a tradução de cada um, com a razão da decisão. Revê e corrige o que quiseres.</p>
+      </div>
+      <figure><img class="shot" src="assets/sec2.jpg" alt="Etapa 2 com idioma, tipo de livro, modo visão, glossário com notas e o resumo das páginas que vão como imagem" loading="lazy"><figcaption>O resumo roxo diz quantas páginas vão como imagem e porquê.</figcaption></figure>
+    </div>
+    <div class="step">
+      <div class="txt">
+        <h3>Traduzir, começando pela amostra</h3>
+        <p>Traduz primeiro um bloco de texto e uma página com fórmulas para veres a qualidade. Se estiver bem, carrega em <b>Traduzir tudo</b> e deixa a página aberta.</p>
+        <ul>
+          <li>Cada bloco fica guardado assim que acaba.</li>
+          <li>Quando o limite do plano acaba, a página espera e volta a tentar sozinha (3, 6, 12, 20 e 30 minutos).</li>
+          <li>Podes limitar cada sessão a 10, 25, 50 ou 100 blocos.</li>
+        </ul>
+      </div>
+      <figure><img class="shot" src="assets/sec3.jpg" alt="Painel de tradução com o estado, a barra de progresso e os botões de amostra, Traduzir tudo e Pausar" loading="lazy"><figcaption>O painel da etapa 3 mostra o que está a acontecer e quanto falta.</figcaption></figure>
+    </div>
+    <div class="step">
+      <div class="txt">
+        <h3>Rever e descarregar</h3>
+        <p>Corrige qualquer bloco diretamente, retraduz o que não gostares, ou usa <b>Retraduzir com imagem</b> num bloco onde o texto extraído veio baralhado. No fim, escolhe o formato:</p>
+        <ul>
+          <li><b>PDF só tradução:</b> livro limpo, com fórmulas desenhadas e tabelas.</li>
+          <li><b>PDF bilingue:</b> páginas originais intercaladas com a tradução, com figuras e esquemas intactos.</li>
+          <li><b>EPUB:</b> para ler no telemóvel ou no leitor de e-books.</li>
+          <li><b>TXT</b>, e uma <b>cópia de segurança</b> do progresso.</li>
+        </ul>
+      </div>
+      <figure><img class="shot" src="assets/sec4.jpg" alt="Revisão lado a lado: original à esquerda e tradução à direita, com fórmula em LaTeX e tabela" loading="lazy"><figcaption>Na revisão, o original fica à esquerda e a tradução, editável, à direita (captura com dados de teste).</figcaption></figure>
+    </div>
+  </div>
+  <figure><img class="shot" src="assets/pdf-exemplo.jpg" alt="Páginas de exemplo do PDF gerado: tradução com equação desenhada e tabela, e versão bilingue com a página original ao lado" loading="lazy"><figcaption>Exemplo de um teste: PDF só tradução à esquerda, PDF bilingue (página original seguida da tradução) à direita.</figcaption></figure>
+</section>
+
+<section aria-labelledby="o-que-faz">
+  <div class="sec-head"><span class="n">02</span><h2 id="o-que-faz">O que a torna diferente</h2></div>
+  <div class="grid3">
+    <div class="card"><span class="tag">livros grandes</span><h3>Mil páginas, aos poucos</h3><p>Divide o livro em blocos de cerca de 3 páginas, guarda cada um no browser e retoma onde ficou, mesmo noutro dia ou noutro computador (com a cópia de segurança).</p></div>
+    <div class="card"><span class="tag">consistência</span><h3>Glossário vivo</h3><p>Os termos novos que aparecem a meio do livro entram sozinhos no glossário. Cada bloco só leva os termos que aparecem nele, por isso gasta pouco.</p></div>
+    <div class="card"><span class="tag">engenharia</span><h3>Modo técnico</h3><p>Segue a convenção dos manuais da área: flip-flop fica flip-flop, op-amp passa a amplificador operacional (AmpOp). Não toca em código, unidades, pinos nem referências como R1.</p></div>
+    <div class="card"><span class="tag v">modo visão</span><h3>Fórmulas e tabelas por imagem</h3><p>As páginas com equações, tabelas ou sem texto são enviadas como imagem. As fórmulas voltam em LaTeX e saem desenhadas no PDF e no EPUB.</p></div>
+    <div class="card"><span class="tag">estudo</span><h3>PDF bilingue</h3><p>Original e tradução intercalados. Nunca perdes um esquema de circuito, e tens sempre o texto original à mão para comparar.</p></div>
+    <div class="card"><span class="tag">formatos</span><h3>PDF e EPUB, nos dois sentidos</h3><p>Aceita PDF e EPUB e exporta em PDF, PDF bilingue, EPUB e TXT. Letras como Ω, µ e α saem certas.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="tecnico">
+  <div class="sec-head"><span class="n">03</span><h2 id="tecnico">Termos técnicos: o que fica em inglês</h2></div>
+  <p class="read">A tradução palavra a palavra de termos técnicos é o erro mais comum dos tradutores automáticos. Aqui, cada decisão fica escrita no glossário, com a razão, para a poderes confirmar ou mudar:</p>
+  <pre class="gloss">flip-flop = flip-flop                        <span class="c"># mantém-se em inglês na literatura técnica</span>
+latch = latch                                <span class="c"># mantém-se em inglês</span>
+op-amp = amplificador operacional (AmpOp)    <span class="c"># tradução consagrada; abreviatura AmpOp</span>
+slew rate = slew rate                        <span class="c"># mantém-se em inglês</span>
+shift register = registo de deslocamento     <span class="c"># tradução consagrada (PT-PT)</span></pre>
+  <p class="read">Para fixar uma decisão tua, escreve o termo repetido, por exemplo <code>latch = latch</code>. Essa regra vale para o livro inteiro.</p>
+</section>
+
+<section aria-labelledby="visao">
+  <div class="sec-head"><span class="n">04</span><h2 id="visao">Porque é que as fórmulas vão como imagem</h2></div>
+  <p class="read">Num PDF, uma equação são pedaços de texto soltos em posições diferentes. Lidos como texto, chegam assim ao tradutor:</p>
+  <div class="vs">
+    <div class="bad"><b>Texto extraído do PDF</b><code>Av = − Rf
+Rin (3.4)  Vout = −   Rf  Vin
+Rin</code></div>
+    <div class="good"><b>Lido da imagem da página</b><code>$$A_v = -\frac{R_f}{R_{in}} \tag{3.4}$$</code></div>
+  </div>
+  <p class="read">Por isso, o modo <b>Automático</b> deteta as páginas com fórmulas, tabelas ou sem texto e só essas vão como imagem. O resto vai como texto, que gasta muito menos limite.</p>
+</section>
+
+<section aria-labelledby="comparar">
+  <div class="sec-head"><span class="n">05</span><h2 id="comparar">Comparado com outras opções</h2></div>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th></th><th>Tradutor de Livros</th><th>BabelDOC / PDFMathTranslate</th><th>DeepL</th><th>Calibre + Ebook Translator</th></tr></thead>
+    <tbody>
+      <tr><td>Custo para mil páginas</td><td>incluído no plano Claude</td><td>quota grátis, depois pago</td><td>plano Pro; livro tem de ser dividido</td><td>pagas a API</td></tr>
+      <tr><td>Glossário com razões</td><td>sim</td><td>glossário</td><td>glossário</td><td>básico</td></tr>
+      <tr><td>Regras para termos técnicos</td><td>sim</td><td>não</td><td>não</td><td>não</td></tr>
+      <tr><td>Fórmulas</td><td>sim (LaTeX desenhado)</td><td>sim, no sítio original</td><td>parcial</td><td>não</td></tr>
+      <tr><td>Layout original</td><td>via PDF bilingue</td><td>sim</td><td>parcial</td><td>só EPUB</td></tr>
+      <tr><td>Pausa e retoma no limite</td><td>sim</td><td>—</td><td>—</td><td>não</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section aria-labelledby="limites">
+  <div class="sec-head"><span class="n">06</span><h2 id="limites">Limites e cuidados</h2></div>
+  <div class="read" style="display:grid;gap:10px">
+    <p><b>Só traduz dentro do Claude.</b> A tradução usa o Claude a partir do próprio artifact. Esta página do GitHub e o código em <code>app/</code> não traduzem sozinhos; servem para apresentar e guardar a ferramenta.</p>
+    <p><b>Só trabalha com a página aberta.</b> Se o computador suspender ou fechares o separador, para. Não perdes nada: continua quando a reabrires. Para deixar a correr de noite, desliga a suspensão automática.</p>
+    <p><b>Páginas com imagem gastam mais.</b> Num livro com muitas fórmulas, a espera pelo limite vai acontecer mais vezes.</p>
+    <p><b>Não refaz o layout no sítio.</b> A tradução não fica exatamente onde estava o texto original. Por isso existe o PDF bilingue.</p>
+    <p><b>Direitos de autor.</b> Para uso pessoal não há problema. Distribuir a tradução de um livro protegido exige autorização da editora.</p>
+  </div>
+</section>
+
+<section aria-labelledby="faq">
+  <div class="sec-head"><span class="n">07</span><h2 id="faq">Perguntas frequentes</h2></div>
+  <div>
+    <details><summary>Onde fica guardado o progresso?</summary><p>No próprio browser (IndexedDB), bloco a bloco. Para mudar de computador ou para te protegeres de uma limpeza de dados, usa o botão Cópia de segurança e depois Importar cópia de segurança.</p></details>
+    <details><summary>Retomei um livro e as páginas com imagem não avançam.</summary><p>Essas páginas precisam do PDF original. Carrega o mesmo ficheiro na etapa 1: ele fica ligado ao livro já começado, sem perder nada.</p></details>
+    <details><summary>Um bloco saiu com a fórmula ou a tabela baralhada.</summary><p>Usa Retraduzir com imagem nesse bloco, ou Ver página para comparar com o original. Também podes editar a tradução à mão.</p></details>
+    <details><summary>As fórmulas aparecem no Kindle?</summary><p>O EPUB usa MathML, que o Apple Books e a maioria dos leitores recentes mostram bem. Alguns Kindles mais antigos mostram as fórmulas com pior aspeto; nesse caso, usa o PDF.</p></details>
+    <details><summary>Quanto tempo demora um livro de mil páginas?</summary><p>Depende sobretudo do limite do teu plano. A tradução em si leva algumas horas de processamento, distribuídas pelas vezes que o limite renovar. A página mostra uma estimativa sem contar as esperas.</p></details>
+  </div>
+</section>
+
+<footer>
+  <p>Feito com o Claude. Usa <a href="https://mozilla.github.io/pdf.js/">pdf.js</a>, <a href="https://pdf-lib.js.org/">pdf-lib</a>, <a href="https://stuk.github.io/jszip/">JSZip</a>, <a href="https://www.mathjax.org/">MathJax</a> e as fontes <a href="https://dejavu-fonts.github.io/">DejaVu</a>.</p>
+  <p>Código: <a href="https://github.com/lucaslopeslacerda/tradutor-livros">github.com/lucaslopeslacerda/tradutor-livros</a></p>
+</footer>
+
+</div>
+</body>
+</html>

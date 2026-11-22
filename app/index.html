@@ -1,0 +1,1764 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tradutor de Livros PDF</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap" rel="stylesheet">
+<style>
+/* Layout: pipeline de 4 etapas numeradas (Carregar → Preparar → Traduzir → Rever), empilhadas; o painel de estado da etapa 3 é o centro de controlo; a revisão é paginada em grelha original | tradução. */
+:root{
+  --paper:#eef2f6;
+  --surface:#ffffff;
+  --ink:#152230;
+  --muted:#596878;
+  --line:#d5dde6;
+  --accent:#1f4fd1;
+  --accent-soft:#e4ebfb;
+  --ok:#1b7a4c;
+  --warn:#9a5800;
+  --bad:#b3261e;
+  --vision:#7a3fb5;
+  --display:"Newsreader", Georgia, "Times New Roman", serif;
+  --body:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --on-accent:#ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#0e141b; --surface:#151d27; --ink:#e4eaf1; --muted:#97a4b2; --line:#283442;
+    --accent:#86a8ff; --accent-soft:#1b2742; --ok:#5ec598; --warn:#e3a54e; --bad:#ff8c82; --vision:#c39af0; --on-accent:#0e141b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0e141b; --surface:#151d27; --ink:#e4eaf1; --muted:#97a4b2; --line:#283442;
+  --accent:#86a8ff; --accent-soft:#1b2742; --ok:#5ec598; --warn:#e3a54e; --bad:#ff8c82; --vision:#c39af0; --on-accent:#0e141b;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.55 var(--body)}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 80px;display:grid;gap:18px}
+header{display:grid;gap:6px;padding-bottom:4px}
+h1{font:600 2rem/1.15 var(--display);margin:0;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:70ch}
+h2{font:600 1.3rem/1.2 var(--display);margin:0;text-wrap:balance}
+h3{font:600 1rem/1.3 var(--body);margin:0}
+.pipeline ol{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 0;padding:0}
+.pipeline li{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);font-size:.9rem}
+.pipeline .n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);font-weight:600;font-size:.85rem;font-variant-numeric:tabular-nums}
+.pipeline li.active{color:var(--ink);border-color:var(--accent)}
+.pipeline li.active .n{border-color:var(--accent);color:var(--accent)}
+.pipeline li.done{color:var(--ink)}
+.pipeline li.done .n{background:var(--ok);border-color:var(--ok);color:var(--on-accent)}
+section.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:14px}
+.sec-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.sec-head .step{font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+.sec-head p{margin:0;color:var(--muted);flex:1 1 300px}
+.drop{position:relative;display:grid;place-items:center;gap:6px;text-align:center;border:2px dashed var(--line);border-radius:12px;padding:28px 16px;cursor:pointer;transition:border-color .15s, background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop strong{font-size:1.05rem}
+.drop span{color:var(--muted);font-size:.9rem}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.books{display:grid;gap:8px}
+.book{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.book .bt{flex:1 1 220px;display:grid}
+.book .bt b{font-weight:600}
+.book .bt span{color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums}
+.mini{width:120px;height:6px;border-radius:4px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+.mini i{display:block;height:100%;background:var(--ok)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font:600 1.35rem/1.2 var(--display);font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:.85rem}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+label.f{display:grid;gap:5px;font-weight:500;font-size:.9rem}
+label.f small{font-weight:400;color:var(--muted)}
+label.chk{display:flex;gap:8px;align-items:flex-start;font-size:.9rem}
+label.chk input{margin-top:4px}
+label.chk small{display:block;color:var(--muted)}
+input[type=text],input[type=number],select,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+textarea{resize:vertical;line-height:1.5}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#glossary{min-height:160px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btnlike{font:500 .92rem var(--body);border-radius:8px;padding:8px 14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button:hover:not(:disabled),.btnlike:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.small,.btnlike.small{padding:4px 10px;font-size:.82rem}
+.btnlike{position:relative;display:inline-flex}
+.btnlike input{position:absolute;width:1px;height:1px;opacity:0}
+.btnlike:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.msg{border-radius:10px;padding:10px 14px;border:1px solid var(--line);font-size:.92rem}
+.msg.info{border-color:var(--accent);background:var(--accent-soft)}
+.msg.warn{border-color:var(--warn);color:var(--warn)}
+.msg.bad{border-color:var(--bad);color:var(--bad)}
+.msg.ok{border-color:var(--ok);color:var(--ok)}
+.msg:empty{display:none}
+.progress{height:10px;border-radius:6px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+.progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.prog-line{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
+.state{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;border:1px solid var(--line);border-left:5px solid var(--muted);border-radius:10px;padding:12px 14px}
+.state[data-s="run"]{border-left-color:var(--accent)}
+.state[data-s="wait"]{border-left-color:var(--warn)}
+.state[data-s="done"]{border-left-color:var(--ok)}
+.state[data-s="error"]{border-left-color:var(--bad)}
+.state .dot{width:12px;height:12px;border-radius:50%;background:var(--muted)}
+.state[data-s="run"] .dot{background:var(--accent);animation:pulse 1.4s infinite}
+.state[data-s="wait"] .dot{background:var(--warn)}
+.state[data-s="done"] .dot{background:var(--ok)}
+.state[data-s="error"] .dot{background:var(--bad)}
+@keyframes pulse{50%{opacity:.35}}
+.state b{display:block}
+.state span{color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
+.live{font:400 .95rem/1.55 var(--display);color:var(--muted);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:130px;overflow:hidden;white-space:pre-wrap;mask-image:linear-gradient(to bottom,transparent 0,#000 30%)}
+.live:empty{display:none}
+.vis-summary{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:.8rem;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
+.chip.v{border-color:var(--vision);color:var(--vision)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.exports{display:grid;gap:8px;border:1px solid var(--line);border-radius:10px;padding:12px}
+.pager{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.88rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.pager input{width:90px;padding:5px 8px}
+#rows{display:grid;gap:12px}
+.row{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:10px}
+.row[data-status="done"]{border-left-color:var(--ok)}
+.row[data-status="working"]{border-left-color:var(--accent)}
+.row[data-status="error"],.row[data-status="cut"]{border-left-color:var(--bad)}
+.row-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:.88rem}
+.row-head .num{font-weight:600;font-variant-numeric:tabular-nums}
+.row-head .pg{color:var(--muted);font-variant-numeric:tabular-nums}
+.row-head .sp{flex:1}
+.pill{font-size:.75rem;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid currentColor}
+.pill.pending{color:var(--muted)}
+.pill.working{color:var(--accent)}
+.pill.done{color:var(--ok)}
+.pill.error,.pill.cut{color:var(--bad)}
+.pill.example{color:var(--warn)}
+.pill.vision{color:var(--vision)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cols .orig,.cols textarea{font:400 1rem/1.6 var(--display);max-height:360px;min-height:140px;overflow:auto;padding:10px 12px;border-radius:8px;border:1px solid var(--line)}
+.cols .orig{background:var(--paper);color:var(--muted);white-space:pre-wrap}
+.cols .orig img{max-width:100%;display:block;border-radius:4px;background:#fff}
+.cols textarea{background:var(--surface);height:360px}
+.colhead{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.err{color:var(--bad);font-size:.85rem}
+.note{color:var(--muted);font-size:.85rem;margin:0}
+.hidden{display:none !important}
+body:not(.is-tech) .tech{display:none !important}
+body:not(.is-pdf) .pdf-only{display:none !important}
+@media (max-width:720px){
+  .pipeline ol{grid-template-columns:1fr 1fr}
+  .cols,.colhead{grid-template-columns:1fr}
+  .colhead span:last-child{display:none}
+  .state{grid-template-columns:auto 1fr}
+  .state .btns{grid-column:1 / -1}
+}
+@media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}}
+</style>
+</head>
+<body class="is-pdf">
+<div class="wrap">
+  <header>
+    <h1>Tradutor de Livros PDF</h1>
+    <p>Feito para livros grandes, em PDF ou EPUB. Traduz bloco a bloco com o Claude e guarda cada bloco assim que fica pronto. As páginas com fórmulas, tabelas ou sem texto vão como imagem, para o Claude as ler como tu as vês. Quando o limite do teu plano acaba, fica em espera e continua sozinho.</p>
+    <nav class="pipeline" aria-label="Etapas">
+      <ol>
+        <li id="p1" class="active"><span class="n">1</span>Carregar livro</li>
+        <li id="p2"><span class="n">2</span>Preparar</li>
+        <li id="p3"><span class="n">3</span>Traduzir</li>
+        <li id="p4"><span class="n">4</span>Rever e descarregar</li>
+      </ol>
+    </nav>
+  </header>
+
+  <div id="capMsg" class="msg warn hidden">Esta página precisa de estar aberta no Claude para traduzir. Abre-a pelo link do artifact no claude.ai ou na app.</div>
+
+  <!-- 1 -->
+  <section class="card" id="s1">
+    <div class="sec-head"><span class="step">01</span><h2>Carregar o livro</h2><p>O ficheiro é lido aqui no browser. Aceita PDF (também digitalizado, através do modo visão) e EPUB.</p></div>
+    <label class="drop" id="drop" for="file">
+      <input type="file" id="file" accept="application/pdf,.pdf,application/epub+zip,.epub">
+      <strong>Escolher PDF ou EPUB, ou arrastar para aqui</strong>
+      <span id="dropHint">Nenhum ficheiro carregado</span>
+    </label>
+    <div class="progress hidden" id="exProg"><i></i></div>
+    <div id="resumeBox" class="msg info hidden">
+      <div id="resumeText"></div>
+      <div class="btns" style="margin-top:8px">
+        <button class="primary" id="btnResume">Retomar</button>
+        <button id="btnFresh">Começar de novo</button>
+      </div>
+    </div>
+    <div id="booksBox" class="hidden">
+      <h3 style="margin-bottom:8px">Livros em curso neste browser</h3>
+      <div class="books" id="books"></div>
+      <p class="note" style="margin-top:8px">Para continuar um destes não precisas do ficheiro, exceto para as páginas com imagem e para o PDF bilingue. Nesse caso basta carregar o mesmo PDF outra vez.</p>
+    </div>
+    <div class="btns">
+      <label class="btnlike small" for="importFile"><input type="file" id="importFile" accept=".json,application/json">Importar cópia de segurança</label>
+      <span class="note">Útil para continuar noutro computador ou se o browser apagar os dados.</span>
+    </div>
+    <div class="stats hidden" id="stats">
+      <div class="stat"><b id="stPages">0</b><span id="stPagesLbl">páginas</span></div>
+      <div class="stat"><b id="stChars">0</b><span>caracteres</span></div>
+      <div class="stat"><b id="stChunks">0</b><span>blocos a traduzir</span></div>
+      <div class="stat"><b id="stDone">0</b><span>blocos traduzidos</span></div>
+    </div>
+    <div id="pdfLink" class="note hidden"></div>
+    <div id="s1Msg" class="msg"></div>
+  </section>
+
+  <!-- 2 -->
+  <section class="card" id="s2">
+    <div class="sec-head"><span class="step">02</span><h2>Preparar a tradução</h2><p>O glossário mantém nomes e termos iguais do capítulo 1 ao último. A página procura no livro inteiro os nomes que se repetem e o Claude propõe as traduções.</p></div>
+    <div class="grid2">
+      <label class="f" for="src">Idioma original <small>Deixa como está para detetar sozinho</small>
+        <input type="text" id="src" list="srcList" value="detetar automaticamente">
+        <datalist id="srcList"><option value="detetar automaticamente"><option value="inglês"><option value="espanhol"><option value="francês"><option value="italiano"><option value="alemão"><option value="japonês"><option value="russo"></datalist>
+      </label>
+      <label class="f" for="tgt">Traduzir para
+        <select id="tgt">
+          <option value="português do Brasil">Português (Brasil)</option>
+          <option value="português europeu (norma de Portugal, não brasileira)">Português (Portugal)</option>
+          <option value="inglês">Inglês</option>
+          <option value="espanhol">Espanhol</option>
+          <option value="francês">Francês</option>
+          <option value="italiano">Italiano</option>
+          <option value="alemão">Alemão</option>
+        </select>
+      </label>
+      <label class="f" for="size">Tamanho de cada bloco <small>Só pode mudar antes de começar a traduzir</small>
+        <select id="size">
+          <option value="3000">Pequeno (~1 página e meia)</option>
+          <option value="5500" selected>Médio (~3 páginas)</option>
+          <option value="8000">Grande (~4 páginas)</option>
+        </select>
+      </label>
+    </div>
+    <div class="grid2">
+      <label class="f" for="kind">Tipo de livro
+        <select id="kind">
+          <option value="geral">Ficção ou geral</option>
+          <option value="tecnico">Técnico ou científico</option>
+        </select>
+      </label>
+      <label class="f tech" for="area">Área <small>Para seguir os termos dos manuais dessa área</small>
+        <input type="text" id="area" list="areaList" placeholder="ex.: sistemas digitais">
+        <datalist id="areaList"><option value="eletrónica"><option value="sistemas digitais"><option value="eletrotecnia e máquinas elétricas"><option value="circuitos elétricos"><option value="programação e informática"><option value="telecomunicações"><option value="controlo e automação"><option value="matemática"><option value="física"></datalist>
+      </label>
+      <label class="f pdf-only" for="vision">Modo visão <small>Envia a imagem da página ao Claude, em vez do texto extraído. Gasta mais limite por página.</small>
+        <select id="vision">
+          <option value="auto" selected>Automático: só páginas com fórmulas, tabelas ou sem texto</option>
+          <option value="off">Desligado: só texto</option>
+          <option value="all">Todas as páginas (mais fiel, gasta muito mais)</option>
+        </select>
+      </label>
+    </div>
+    <div class="vis-summary pdf-only" id="visSummary"></div>
+    <div class="tech" style="display:grid;gap:8px">
+      <label class="chk" for="firstParen"><input type="checkbox" id="firstParen" checked><span>Pôr o termo original entre parênteses na primeira vez que aparece em cada capítulo<small>Ex.: "amplificador operacional (op-amp)". Ajuda a ligar o livro a datasheets e a pesquisas em inglês.</small></span></label>
+      <p class="note">Neste modo, o tradutor mantém em inglês os termos que a literatura técnica usa em inglês (flip-flop, latch, clock, buffer), usa a tradução consagrada quando existe (amplificador operacional, AmpOp) e não toca em código, fórmulas, unidades, nomes de pinos e sinais (VCC, GND, CLK) nem referências de componentes (R1, C3). No glossário, cada termo vem com a razão da decisão depois de um #.</p>
+    </div>
+    <label class="f" for="style">Indicações de estilo <small>Opcional. Ex.: "livro técnico, manter termos em inglês entre parênteses na primeira vez" ou "romance juvenil, linguagem leve"</small>
+      <textarea id="style" rows="2"></textarea>
+    </label>
+    <label class="f" for="glossary">Glossário <small>Uma entrada por linha: original = tradução, e opcionalmente # nota. Para um termo não ser traduzido, repete-o: flip-flop = flip-flop. Em cada bloco só seguem os termos que aparecem nele, por isso pode crescer à vontade.</small>
+      <textarea id="glossary" placeholder="Winterfell = Winterfell&#10;the Night Watch = a Patrulha da Noite&#10;circuit breaker = disjuntor"></textarea>
+    </label>
+    <label class="chk" for="autoTerms"><input type="checkbox" id="autoTerms" checked><span>Acrescentar ao glossário os nomes e termos novos que forem aparecendo<small>Num livro de mil páginas surgem termos novos a meio; assim ficam fixos daí para a frente.</small></span></label>
+    <div class="btns">
+      <button id="btnGloss" disabled>Gerar glossário com o Claude</button>
+      <span class="note" id="glossNote">Carrega primeiro um livro.</span>
+    </div>
+    <div id="s2Msg" class="msg"></div>
+  </section>
+
+  <!-- 3 -->
+  <section class="card" id="s3">
+    <div class="sec-head"><span class="step">03</span><h2>Traduzir</h2><p>Começa pela amostra para veres a qualidade. Depois deixa a página aberta: cada bloco fica guardado assim que acaba, e se fechares a página retomas de onde ficou.</p></div>
+    <div class="grid2">
+      <label class="f" for="batch">Parar depois de <small>Para reservares parte do limite para outras coisas</small>
+        <select id="batch">
+          <option value="0" selected>Só quando o livro acabar</option>
+          <option value="10">10 blocos</option>
+          <option value="25">25 blocos</option>
+          <option value="50">50 blocos</option>
+          <option value="100">100 blocos</option>
+        </select>
+      </label>
+      <div style="display:grid;gap:8px">
+        <label class="chk" for="autoWait"><input type="checkbox" id="autoWait" checked><span>Quando o limite acabar, esperar e continuar sozinho<small>Tenta de novo com intervalos cada vez maiores, até 30 min.</small></span></label>
+        <label class="chk" for="wake"><input type="checkbox" id="wake" checked><span>Manter o ecrã ligado enquanto traduz<small id="wakeNote">Se o computador suspender, a tradução para até voltares.</small></span></label>
+      </div>
+    </div>
+    <div class="btns">
+      <button id="btnSample" disabled>Traduzir amostra (1 bloco)</button>
+      <button id="btnSampleVis" class="pdf-only" disabled>Amostra de página com imagem</button>
+      <button class="primary" id="btnAll" disabled>Traduzir tudo</button>
+      <button id="btnStop" disabled>Pausar</button>
+    </div>
+    <div class="state" id="state" data-s="idle">
+      <span class="dot" aria-hidden="true"></span>
+      <div><b id="stateTitle">Parado</b><span id="stateSub">Carrega um livro para começar.</span></div>
+      <div class="btns"><button class="small hidden" id="btnNow">Tentar agora</button></div>
+    </div>
+    <div class="progress"><i id="bar"></i></div>
+    <div class="prog-line"><span id="progText">0 de 0 blocos traduzidos</span><span id="etaText"></span></div>
+    <div class="live" id="live" aria-live="off"></div>
+    <div id="s3Msg" class="msg"></div>
+  </section>
+
+  <!-- 4 -->
+  <section class="card" id="s4">
+    <div class="sec-head"><span class="step">04</span><h2>Rever e descarregar</h2><p>Edita qualquer tradução diretamente na caixa da direita; fica guardada. Fórmulas aparecem em LaTeX entre $ e as tabelas em linhas com |; nos ficheiros descarregados ficam desenhadas. Podes descarregar a qualquer momento: o que falta aparece marcado.</p></div>
+    <div class="exports">
+      <div class="btns">
+        <button id="btnPdf" disabled>PDF só tradução</button>
+        <button id="btnBi" class="pdf-only" disabled>PDF bilingue (original + tradução)</button>
+        <button id="btnEpub" disabled>EPUB</button>
+        <button id="btnTxt" disabled>TXT</button>
+        <button id="btnCopy" disabled>Copiar tudo</button>
+        <button id="btnBackup" disabled>Cópia de segurança</button>
+      </div>
+      <p class="note" id="exportNote">O PDF bilingue põe cada grupo de páginas originais, com figuras e esquemas intactos, logo antes da tradução. Precisa do PDF original carregado nesta sessão.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Filtro">
+        <button id="fAll" aria-pressed="true">Todos</button>
+        <button id="fDone" aria-pressed="false">Traduzidos</button>
+        <button id="fVis" aria-pressed="false" class="pdf-only">Com imagem</button>
+        <button id="fProb" aria-pressed="false">Com problemas</button>
+      </div>
+      <div class="pager" id="pager">
+        <button class="small" id="pgPrev">Anterior</button>
+        <span id="pgInfo">Página 1 de 1</span>
+        <button class="small" id="pgNext">Seguinte</button>
+        <label for="pgGo">Ir para o bloco</label><input type="number" id="pgGo" min="1">
+        <button class="small" id="pgCur">Bloco atual</button>
+      </div>
+    </div>
+    <div id="s4Msg" class="msg"></div>
+    <div class="colhead"><span>Original</span><span>Tradução</span></div>
+    <div id="rows">
+      <article class="row" data-status="done">
+        <div class="row-head"><span class="num">Bloco 1</span><span class="pg">p. 12</span><span class="pill example">Exemplo</span><span class="pill vision">Com imagem: fórmulas</span><span class="sp"></span></div>
+        <div class="cols">
+          <div class="orig">3.2 The Operational Amplifier
+
+An ideal op-amp has infinite open-loop gain. In the inverting configuration, the closed-loop gain is
+
+Av = − Rf / Rin   (3.4)</div>
+          <textarea aria-label="Tradução de exemplo" readonly># 3.2 O amplificador operacional
+
+Um amplificador operacional (op-amp) ideal tem ganho em malha aberta infinito. Na configuração inversora, o ganho em malha fechada é
+
+$$A_v = -\frac{R_f}{R_{in}} \tag{3.4}$$</textarea>
+        </div>
+      </article>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const fmt = n => (n || 0).toLocaleString("pt-PT");
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const escX = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+const pad = i => String(i).padStart(6, "0");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const PER = 20;
+const WAIT_STEPS = [3, 6, 12, 20, 30]; // minutos
+
+const S = { key:"", meta:null, chunks:[], running:false, ctrl:null, stopReq:false, times:[], filter:"all", view:0,
+  wait:null, waitLevel:0, sessionDone:0, warnedGloss:false, pendingResume:null, current:-1,
+  pages:null, flags:null, pdfDoc:null, pdfBuf:null, imgOK:null };
+let sample = null, downloads = null;
+
+/* ---------- capabilities ---------- */
+(async () => {
+  try {
+    if (typeof claude !== "undefined" && claude.use) {
+      [sample, downloads] = await Promise.all([claude.use("sample"), claude.use("downloads")]);
+    }
+  } catch (e) {}
+  if (!sample) $("#capMsg").classList.remove("hidden");
+  updateButtons();
+})();
+async function imagesAllowed(){
+  if (S.imgOK !== null) return S.imgOK;
+  try { const l = sample && sample.limits ? await sample.limits() : null; S.imgOK = !!(l && l.images); } catch (e) { S.imgOK = false; }
+  return S.imgOK;
+}
+function loadScript(src){
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("não consegui carregar " + src)); document.head.appendChild(s); });
+}
+
+/* ---------- armazenamento: um registo por bloco ---------- */
+const DB = {
+  db:null,
+  open(){ if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => { try {
+      const r = indexedDB.open("tradutor-livros-v2", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("p");
+      r.onsuccess = () => { this.db = r.result; res(r.result); };
+      r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); } }); }
+};
+const idb = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function st(mode){ const db = await DB.open(); return db.transaction("p", mode).objectStore("p"); }
+const chunkRange = key => IDBKeyRange.bound("chunk:" + key + ":", "chunk:" + key + ":￿");
+const slim = c => ({ type:c.type || "text", why:c.why || "", vis:!!c.vis, src:c.src, p1:c.p1, p2:c.p2, out:c.out || "", status: c.status === "working" ? "pending" : c.status, err:c.err || "" });
+let storageOk = true;
+function storageFail(){ if (!storageOk) return; storageOk = false; msg("#s3Msg", "warn", "Este browser não está a deixar guardar o progresso. Usa o botão Cópia de segurança de vez em quando para não perderes trabalho."); }
+
+function metaNow(){
+  return { ...(S.meta || {}), key:S.key, glossary:$("#glossary").value, src:$("#src").value, tgt:$("#tgt").value, style:$("#style").value,
+    size:$("#size").value, autoTerms:$("#autoTerms").checked, kind:$("#kind").value, area:$("#area").value, firstParen:$("#firstParen").checked,
+    vision:$("#vision").value, count:S.chunks.length, done:S.chunks.filter(c => c.status === "done").length, updated:Date.now() };
+}
+async function saveMeta(){ if (!S.key) return; try { (await st("readwrite")).put(metaNow(), "meta:" + S.key); } catch (e) { storageFail(); } }
+async function saveChunk(i){ if (!S.key || !S.chunks[i]) return; try { (await st("readwrite")).put(slim(S.chunks[i]), "chunk:" + S.key + ":" + pad(i)); } catch (e) { storageFail(); } }
+async function saveAll(){
+  if (!S.key) return;
+  try { const s = await st("readwrite"); s.delete(chunkRange(S.key)); S.chunks.forEach((c, i) => s.put(slim(c), "chunk:" + S.key + ":" + pad(i))); s.put(metaNow(), "meta:" + S.key); }
+  catch (e) { storageFail(); }
+}
+async function loadBook(key){
+  const s = await st("readonly");
+  const meta = await idb(s.get("meta:" + key));
+  const chunks = await idb(s.getAll(chunkRange(key)));
+  return meta ? { meta, chunks } : null;
+}
+async function listBooks(){
+  try { const s = await st("readonly"); return (await idb(s.getAll(IDBKeyRange.bound("meta:", "meta:￿")))).sort((a, b) => b.updated - a.updated); }
+  catch (e) { return []; }
+}
+async function deleteBook(key){ try { const s = await st("readwrite"); s.delete(chunkRange(key)); s.delete("meta:" + key); } catch (e) {} }
+const metaTimer = { t:null };
+function saveMetaSoon(){ clearTimeout(metaTimer.t); metaTimer.t = setTimeout(saveMeta, 700); }
+const chunkTimers = new Map();
+function saveChunkSoon(i){ clearTimeout(chunkTimers.get(i)); chunkTimers.set(i, setTimeout(() => { saveChunk(i); saveMeta(); }, 700)); }
+
+/* ---------- livros em curso ---------- */
+const isPdf = () => !S.meta || S.meta.format !== "epub";
+const unitLbl = (a, b) => isPdf() ? (a === b ? `p. ${a}` : `p. ${a}–${b}`) : (a === b ? `secção ${a}` : `secções ${a}–${b}`);
+async function renderBooks(){
+  const list = await listBooks();
+  const box = $("#books");
+  $("#booksBox").classList.toggle("hidden", !list.length);
+  box.innerHTML = list.map(b => {
+    const pct = b.count ? Math.round(b.done / b.count * 100) : 0;
+    const when = new Date(b.updated).toLocaleString("pt-PT", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
+    const open = b.key === S.key;
+    const unit = b.format === "epub" ? "secções" : "páginas";
+    return `<div class="book"><div class="bt"><b>${esc(b.name || "Livro")}</b><span>${b.format === "epub" ? "EPUB · " : ""}${fmt(b.done || 0)} de ${fmt(b.count || 0)} blocos (${pct}%) · ${b.pages ? fmt(b.pages) + " " + unit + " · " : ""}última vez ${when}</span></div>
+      <div class="mini" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <button class="small${open ? "" : " primary"}" data-open="${escX(b.key)}" ${open ? "disabled" : ""}>${open ? "Aberto" : "Continuar"}</button>
+      <button class="small danger" data-del="${escX(b.key)}">Apagar</button></div>`;
+  }).join("");
+}
+$("#books").addEventListener("click", async ev => {
+  const o = ev.target.closest("[data-open]"), d = ev.target.closest("[data-del]");
+  if (o){ if (S.running){ msg("#s1Msg", "warn", "Pausa a tradução atual antes de abrir outro livro."); return; } await openSaved(o.dataset.open); }
+  if (d){
+    if (d.dataset.armed !== "1"){ d.dataset.armed = "1"; d.textContent = "Confirmar apagar"; setTimeout(() => { if (d.isConnected){ d.dataset.armed = ""; d.textContent = "Apagar"; } }, 4000); return; }
+    const key = d.dataset.del;
+    if (key === S.key){ if (S.running){ msg("#s1Msg", "warn", "Pausa a tradução antes de apagar este livro."); return; } closeBook(); }
+    await deleteBook(key); renderBooks();
+  }
+});
+async function openSaved(key){
+  try {
+    const b = await loadBook(key);
+    if (!b){ msg("#s1Msg", "bad", "Não encontrei esse livro guardado."); return; }
+    detachPdf(); applyBook(b.meta, b.chunks);
+    const needPdf = S.chunks.some(c => c.type === "vision" && c.status === "pending");
+    msg("#s1Msg", "ok", `“${b.meta.name}” aberto: ${fmt(b.meta.done || 0)} de ${fmt(b.chunks.length)} blocos já traduzidos.${needPdf ? " Há páginas com imagem por traduzir: carrega o mesmo PDF para as incluir." : ""}`);
+  } catch (e) { msg("#s1Msg", "bad", "Não consegui abrir o livro guardado."); }
+}
+function applyBook(meta, chunks){
+  S.key = meta.key; S.meta = { name:meta.name, pages:meta.pages, fileSize:meta.fileSize, format:meta.format || "pdf" };
+  $("#glossary").value = meta.glossary || ""; $("#src").value = meta.src || "detetar automaticamente";
+  if (meta.tgt) $("#tgt").value = meta.tgt; $("#style").value = meta.style || ""; $("#size").value = meta.size || "5500";
+  $("#autoTerms").checked = meta.autoTerms !== false;
+  $("#kind").value = meta.kind || "geral"; $("#area").value = meta.area || ""; $("#firstParen").checked = meta.firstParen !== false;
+  $("#vision").value = meta.vision || "auto";
+  S.chunks = chunks.map(c => ({ type:"text", ...c, status: c.status === "working" ? "pending" : c.status }));
+  S.pages = null; S.flags = null; S.epubParas = null; S.view = 0; S.warnedGloss = false;
+  $("#dropHint").textContent = meta.name + (meta.pages ? ` · ${fmt(meta.pages)} ${S.meta.format === "epub" ? "secções" : "páginas"}` : "");
+  syncKind(); afterChunks(); renderBooks();
+}
+function closeBook(){
+  S.key = ""; S.meta = null; S.chunks = []; S.pages = null; S.flags = null; detachPdf();
+  $("#stats").classList.add("hidden"); $("#dropHint").textContent = "Nenhum ficheiro carregado";
+  $("#rows").innerHTML = ""; afterChunks();
+}
+function detachPdf(){ try { if (S.pdfDoc) S.pdfDoc.destroy(); } catch (e) {} S.pdfDoc = null; S.pdfBuf = null; updatePdfLink(); }
+function updatePdfLink(){
+  const el = $("#pdfLink");
+  if (!S.key || !isPdf()){ el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  el.textContent = S.pdfDoc ? "PDF original ligado: o modo visão e o PDF bilingue estão disponíveis." : "PDF original não carregado nesta sessão. Para o modo visão e o PDF bilingue, carrega o mesmo ficheiro outra vez.";
+}
+
+/* ---------- extração do PDF ---------- */
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const MATH_CHARS = /[∑∫∬∮∏√∞≈≠≡≤≥≪≫±∓×÷∂∇∆∝∠⊥∥αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ→←↔⇒⇐⇔∈∉⊂⊃⊆⊇∪∩∀∃′″⋅∘∗⊕⊗]/g;
+
+async function openPdf(buf){
+  return await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false }).promise;
+}
+async function extractPDF(pdf, onProg){
+  const pages = [], flags = [];
+  for (let p = 1; p <= pdf.numPages; p++){
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const rows = [];
+    for (const it of tc.items){
+      if (!it || typeof it.str !== "string" || !it.str) continue;
+      const x = it.transform[4], y = it.transform[5];
+      const h = Math.abs(it.transform[3]) || it.height || 10;
+      let row = null;
+      for (let k = rows.length - 1; k >= 0; k--){ const r = rows[k]; if (Math.abs(r.y - y) < Math.max(r.h, h) * 0.45){ row = r; break; } }
+      if (!row){ row = { y, h, items: [] }; rows.push(row); }
+      row.items.push({ x, w: it.width || 0, h, str: it.str });
+    }
+    rows.sort((a, b) => b.y - a.y);
+    const hs = rows.flatMap(r => r.items.filter(it => it.str.trim()).map(it => it.h)).sort((a, b) => a - b);
+    const medH = hs.length ? hs[Math.floor(hs.length / 2)] : 10;
+    let mathLines = 0, tableLines = 0, chars = 0;
+    const lines = rows.map(r => {
+      r.items.sort((a, b) => a.x - b.x);
+      let t = "", end = null, bigGaps = 0, small = 0, nonEmpty = 0;
+      for (const it of r.items){
+        if (end !== null){ const gap = it.x - end; if (gap > r.h * 0.18 && !t.endsWith(" ") && !it.str.startsWith(" ")) t += " "; if (gap > Math.max(r.h, medH) * 1.6) bigGaps++; }
+        t += it.str; end = it.x + it.w;
+        if (it.str.trim()){ nonEmpty++; if (it.h < medH * 0.78) small++; }
+      }
+      const text = t.replace(/\s+/g, " ").trim();
+      chars += text.length;
+      const mc = (text.match(MATH_CHARS) || []).length;
+      if (text && (mc >= 1 || (/=/.test(text) && text.length < 70) || (nonEmpty >= 3 && small / nonEmpty > 0.3))) mathLines++;
+      if (nonEmpty >= 3 && bigGaps >= 2) tableLines++;
+      return { text, y: r.y, h: r.h, x: r.items[0].x, right: end };
+    }).filter(l => l.text);
+    const n = lines.length || 1;
+    flags.push({
+      scan: chars < 40,
+      math: mathLines >= 3 || (mathLines >= 2 && mathLines / n > 0.15),
+      table: tableLines >= 4 && tableLines / n > 0.15
+    });
+    pages.push(lines);
+    page.cleanup();
+    if (p % 5 === 0 || p === pdf.numPages){ onProg(p, pdf.numPages); await sleep(0); }
+  }
+  return { pages, flags, numPages: pages.length };
+}
+function visionSet(){
+  const mode = $("#vision").value, set = new Map();
+  if (!S.flags || mode === "off") return set;
+  S.flags.forEach((f, i) => {
+    if (mode === "all") set.set(i + 1, f.scan ? "sem texto" : f.math ? "fórmulas" : f.table ? "tabela" : "página inteira");
+    else if (f.scan) set.set(i + 1, "sem texto");
+    else if (f.math) set.set(i + 1, "fórmulas");
+    else if (f.table) set.set(i + 1, "tabela");
+  });
+  return set;
+}
+function buildParagraphs(pages, vset){
+  const norm = t => t.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+  const counts = new Map();
+  pages.forEach(lines => {
+    const cand = new Set([...lines.slice(0, 2), ...lines.slice(-2)].map(l => norm(l.text)));
+    cand.forEach(c => counts.set(c, (counts.get(c) || 0) + 1));
+  });
+  const thr = Math.max(3, pages.length * 0.25);
+  const isNoise = (l, i, arr) => {
+    if (!(i < 2 || i >= arr.length - 2)) return false;
+    const n = norm(l.text), core = n.replace(/[\s\-–—.|]/g, "");
+    if (/^((p(a|á)g(ina)?|page)?#((of|de|\/)#)?)$/.test(core)) return true;
+    if (/^[ivxlc]{1,5}$/.test(core) && l.text === l.text.toLowerCase() && l.text.length < 8) return true;
+    return pages.length >= 4 && (counts.get(n) || 0) >= thr && l.text.length < 60;
+  };
+  const endP = /[.!?…:;"»”’)\]]$/;
+  const startsNew = /^[A-ZÀ-ÝÇ"“«—–\-•\d]/;
+  const paras = []; let cur = null;
+  pages.forEach((lines, pi) => {
+    const L = lines.filter((l, i, a) => !isNoise(l, i, a));
+    if (!L.length) return;
+    const gaps = [];
+    for (let i = 1; i < L.length; i++){ const g = L[i-1].y - L[i].y; if (g > 0) gaps.push(g); }
+    gaps.sort((a, b) => a - b);
+    const med = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 14;
+    let maxRight = 0; for (const l of L) if ((l.right || 0) > maxRight) maxRight = l.right;
+    const lefts = L.map(l => l.x).sort((a, b) => a - b);
+    const minLeft = lefts[Math.floor(lefts.length * 0.1)] ?? lefts[0];
+    const forceBreak = vset.has(pi + 1) || vset.has(pi);
+    L.forEach((l, i) => {
+      let brk = false;
+      if (!cur) brk = true;
+      else if (i === 0) brk = forceBreak || (endP.test(cur.text) && (startsNew.test(l.text) || l.x > minLeft + 8));
+      else {
+        const prev = L[i-1], gap = prev.y - l.y;
+        if (gap > med * 1.6 || gap < 0) brk = true;
+        else if (Math.abs(l.h - prev.h) > prev.h * 0.25) brk = true;
+        else if (endP.test(prev.text) && (prev.right < maxRight * 0.85 || l.x > minLeft + 8)) brk = true;
+        else if (l.x > minLeft + 8 && prev.right < maxRight * 0.85) brk = true;
+      }
+      if (brk){ cur = { text: l.text, page: pi + 1 }; paras.push(cur); }
+      else if (/[A-Za-zÀ-ÿ]-$/.test(cur.text) && /^[a-zà-ÿ]/.test(l.text)) cur.text = cur.text.slice(0, -1) + l.text;
+      else cur.text += " " + l.text;
+    });
+  });
+  return paras.filter(p => p.text.trim().length > 0);
+}
+function splitLong(t, size){
+  const sents = t.match(/[^.!?…]+[.!?…]+["»”’)]*\s*|[^.!?…]+$/g) || [t];
+  const res = []; let b = "";
+  for (const s of sents){ if (b && b.length + s.length > size){ res.push(b.trim()); b = ""; } b += s; }
+  if (b.trim()) res.push(b.trim());
+  return res;
+}
+/* paras: [{text,page}], vset: Map(página -> motivo) */
+function makeChunks(paras, size, vset, numPages){
+  const byPage = new Map();
+  for (const p of paras){ if (!byPage.has(p.page)) byPage.set(p.page, []); byPage.get(p.page).push(p); }
+  const out = []; let c = null;
+  const flush = () => { if (c && c.paras.length) out.push({ type:"text", src:c.paras.join("\n\n"), p1:c.p1, p2:c.p2, out:"", status:"pending", err:"" }); c = null; };
+  const total = numPages || Math.max(0, ...paras.map(p => p.page));
+  for (let pg = 1; pg <= total; pg++){
+    const list = byPage.get(pg) || [];
+    if (vset.has(pg)){
+      flush();
+      out.push({ type:"vision", why:vset.get(pg), src:list.map(p => p.text).join("\n\n"), p1:pg, p2:pg, out:"", status:"pending", err:"" });
+      continue;
+    }
+    for (const p of list){
+      const pieces = p.text.length > size ? splitLong(p.text, size) : [p.text];
+      for (const t of pieces){
+        if (c && c.len + t.length > size) flush();
+        if (!c) c = { paras: [], len: 0, p1: pg, p2: pg };
+        c.paras.push(t); c.len += t.length + 2; c.p2 = pg;
+      }
+    }
+  }
+  flush();
+  return out;
+}
+
+/* ---------- leitura de EPUB ---------- */
+async function extractEPUB(file, onProg){
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const read = async p => { const f = zip.file(p) || zip.file(decodeURIComponent(p)); if (!f) throw new Error("falta " + p + " dentro do EPUB"); return await f.async("string"); };
+  const xml = s => new DOMParser().parseFromString(s, "application/xml");
+  const cont = xml(await read("META-INF/container.xml"));
+  const rf = cont.getElementsByTagName("rootfile")[0];
+  if (!rf) throw new Error("EPUB sem rootfile");
+  const opfPath = rf.getAttribute("full-path");
+  const base = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+  const opf = xml(await read(opfPath));
+  const items = new Map();
+  for (const it of opf.getElementsByTagName("item")) items.set(it.getAttribute("id"), { href: it.getAttribute("href"), type: it.getAttribute("media-type") || "" });
+  const spine = [...opf.getElementsByTagName("itemref")].map(r => items.get(r.getAttribute("idref"))).filter(x => x && /html/.test(x.type));
+  const titleEl = opf.getElementsByTagName("dc:title")[0] || opf.getElementsByTagNameNS("*", "title")[0];
+  const title = titleEl ? titleEl.textContent.trim() : "";
+  const BLOCK = new Set(["P","H1","H2","H3","H4","H5","H6","LI","BLOCKQUOTE","PRE","FIGCAPTION","DT","DD","TABLE","DIV","SECTION","ARTICLE","ASIDE","UL","OL","DL","FIGURE","HEADER","FOOTER","NAV","TR","TBODY","THEAD","TD","TH","BODY","MAIN"]);
+  const SKIP = new Set(["SCRIPT","STYLE","NAV","HEAD","SVG","IMG","IMAGE","MATH"]);
+  const paras = [];
+  for (let si = 0; si < spine.length; si++){
+    let txt;
+    try { txt = await read(resolvePath(base, spine[si].href)); } catch (e) { continue; }
+    let doc = new DOMParser().parseFromString(txt, "application/xhtml+xml");
+    if (doc.getElementsByTagName("parsererror").length) doc = new DOMParser().parseFromString(txt, "text/html");
+    const body = doc.body || doc.getElementsByTagName("body")[0];
+    if (!body) continue;
+    const page = si + 1;
+    const push = (text, heading) => { const t = text.replace(/\s+/g, " ").trim(); if (t) paras.push({ text: heading ? "# " + t : t, page }); };
+    const hasBlockChild = el => [...el.children].some(ch => BLOCK.has(ch.tagName.toUpperCase()));
+    const walk = el => {
+      const tag = el.tagName.toUpperCase();
+      if (SKIP.has(tag)) { if (tag === "MATH"){ const alt = el.getAttribute("alttext"); if (alt) push("$" + alt + "$"); } return; }
+      if (/^H[1-6]$/.test(tag)) { push(el.textContent, true); return; }
+      if (tag === "PRE") { const t = el.textContent.replace(/\s+$/, ""); if (t.trim()) paras.push({ text: "```\n" + t + "\n```", page }); return; }
+      if (tag === "TABLE") {
+        const rows = [...el.getElementsByTagName("tr")].map(tr => "| " + [...tr.children].map(td => td.textContent.replace(/\s+/g, " ").replace(/\|/g, "/").trim()).join(" | ") + " |");
+        if (rows.length){ const ncol = (rows[0].match(/\|/g) || []).length - 1; rows.splice(1, 0, "|" + " --- |".repeat(Math.max(1, ncol))); paras.push({ text: rows.join("\n"), page }); }
+        return;
+      }
+      if (BLOCK.has(tag) && !hasBlockChild(el) && tag !== "BODY") { push(el.textContent, false); return; }
+      for (const ch of el.children) walk(ch);
+      if (BLOCK.has(tag)) {
+        let loose = "";
+        for (const n of el.childNodes) if (n.nodeType === 3) loose += n.textContent;
+        if (loose.trim().length > 20) push(loose, false);
+      }
+    };
+    walk(body);
+    if (si % 3 === 0) { onProg(si + 1, spine.length); await sleep(0); }
+  }
+  onProg(spine.length, spine.length);
+  return { paras, numPages: spine.length, title };
+}
+function resolvePath(base, href){
+  const parts = (base + href.split("#")[0]).split("/"); const out = [];
+  for (const p of parts){ if (p === "..") out.pop(); else if (p !== "." && p !== "") out.push(p); }
+  return out.join("/");
+}
+
+/* ---------- carregar ficheiro ---------- */
+const drop = $("#drop");
+["dragenter","dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => { const f = ev.dataTransfer.files[0]; if (f) loadFile(f); });
+$("#file").addEventListener("change", ev => { const f = ev.target.files[0]; if (f) loadFile(f); ev.target.value = ""; });
+const fileKind = f => /\.epub$/i.test(f.name) || f.type === "application/epub+zip" ? "epub" : (/\.pdf$/i.test(f.name) || f.type === "application/pdf" ? "pdf" : "");
+
+async function loadFile(file){
+  if (S.running){ msg("#s1Msg", "warn", "Pausa a tradução atual antes de carregar outro ficheiro."); return; }
+  const kind = fileKind(file);
+  if (!kind){ msg("#s1Msg", "bad", "Esse ficheiro não é PDF nem EPUB. Escolhe um ficheiro .pdf ou .epub."); return; }
+  msg("#s1Msg", "", ""); $("#resumeBox").classList.add("hidden");
+  const key = file.name + "|" + file.size;
+  try {
+    if (kind === "pdf" && key === S.key){ await attachPdf(file); msg("#s1Msg", "ok", "PDF original ligado a este livro."); return; }
+    const saved = await loadBook(key).catch(() => null);
+    if (saved && saved.chunks.length && saved.chunks.some(c => c.status === "done")){
+      S.pendingResume = { file, saved, kind };
+      $("#resumeText").innerHTML = `Já começaste a traduzir este livro: <b>${fmt(saved.chunks.filter(c => c.status === "done").length)} de ${fmt(saved.chunks.length)}</b> blocos feitos. Queres continuar de onde ficaste?`;
+      $("#resumeBox").classList.remove("hidden");
+      return;
+    }
+    await extractNew(file, kind);
+  } catch (e) {
+    $("#exProg").classList.add("hidden");
+    msg("#s1Msg", "bad", `Não consegui abrir este ${kind.toUpperCase()}. Pode estar protegido ou danificado. (` + ((e && e.message) || e) + ")");
+  }
+}
+async function attachPdf(file){
+  detachPdf();
+  const buf = await file.arrayBuffer();
+  S.pdfBuf = buf; S.pdfDoc = await openPdf(buf);
+  updatePdfLink(); updateButtons();
+}
+async function extractNew(file, kind){
+  const bar = $("#exProg"); bar.classList.remove("hidden"); bar.firstElementChild.style.width = "0";
+  const prog = (p, n) => { bar.firstElementChild.style.width = (p / n * 100) + "%"; $("#dropHint").textContent = `${file.name} · a ler ${kind === "pdf" ? "página" : "secção"} ${fmt(p)} de ${fmt(n)}`; };
+  detachPdf();
+  S.key = file.name + "|" + file.size; S.view = 0; S.warnedGloss = false;
+  if (kind === "pdf"){
+    const buf = await file.arrayBuffer();
+    S.pdfBuf = buf; S.pdfDoc = await openPdf(buf); S.epubParas = null;
+    const { pages, flags, numPages } = await extractPDF(S.pdfDoc, prog);
+    S.pages = pages; S.flags = flags;
+    S.meta = { name: file.name.replace(/\.pdf$/i, ""), pages: numPages, fileSize: file.size, format: "pdf" };
+    rebuildChunks();
+    const chars = S.chunks.reduce((a, c) => a + c.src.length, 0);
+    const scanned = flags.filter(f => f.scan).length;
+    if (scanned > numPages * 0.6) msg("#s1Msg", "info", `Este PDF parece digitalizado: ${fmt(scanned)} das ${fmt(numPages)} páginas não têm texto. Com o modo visão, o Claude lê as imagens das páginas, mas isso gasta bastante mais limite.`);
+    else msg("#s1Msg", "ok", `Li ${fmt(numPages)} páginas (${fmt(chars)} caracteres). Segue para a etapa 2.`);
+  } else {
+    S.pages = null; S.flags = null;
+    const { paras, numPages, title } = await extractEPUB(file, prog);
+    S.meta = { name: title || file.name.replace(/\.epub$/i, ""), pages: numPages, fileSize: file.size, format: "epub" };
+    S.epubParas = paras;
+    S.chunks = makeChunks(paras, +$("#size").value, new Map(), numPages);
+    msg("#s1Msg", paras.length ? "ok" : "bad", paras.length ? `Li ${fmt(numPages)} secções do EPUB. Segue para a etapa 2.` : "Não encontrei texto neste EPUB.");
+  }
+  bar.classList.add("hidden");
+  $("#dropHint").textContent = `${file.name} · ${fmt(S.meta.pages)} ${kind === "pdf" ? "páginas" : "secções"}`;
+  syncKind(); afterChunks(); await saveAll(); renderBooks();
+}
+function rebuildChunks(){
+  if (isPdf()){
+    if (!S.pages) return;
+    const vset = visionSet();
+    S.chunks = makeChunks(buildParagraphs(S.pages, vset), +$("#size").value, vset, S.pages.length);
+  } else if (S.epubParas){
+    S.chunks = makeChunks(S.epubParas, +$("#size").value, new Map(), S.meta.pages);
+  }
+}
+$("#btnResume").onclick = async () => {
+  const p = S.pendingResume; if (!p) return;
+  S.pendingResume = null; $("#resumeBox").classList.add("hidden");
+  detachPdf(); applyBook(p.saved.meta, p.saved.chunks);
+  if (p.kind === "pdf"){ try { await attachPdf(p.file); } catch (e) {} }
+};
+$("#btnFresh").onclick = async () => {
+  const p = S.pendingResume; if (!p) return;
+  S.pendingResume = null; $("#resumeBox").classList.add("hidden");
+  await deleteBook(p.file.name + "|" + p.file.size);
+  try { await extractNew(p.file, p.kind); } catch (e) { msg("#s1Msg", "bad", "Não consegui abrir o ficheiro. (" + ((e && e.message) || e) + ")"); }
+};
+function canRechunk(){ return !S.chunks.some(c => c.status === "done") && (isPdf() ? !!S.pages : !!S.epubParas); }
+function afterChunks(){
+  const has = S.chunks.length > 0;
+  document.body.classList.toggle("is-pdf", isPdf());
+  $("#stats").classList.toggle("hidden", !has);
+  if (has){
+    $("#stPages").textContent = fmt(S.meta && S.meta.pages || 0);
+    $("#stPagesLbl").textContent = isPdf() ? "páginas" : "secções";
+    $("#stChars").textContent = fmt(S.chunks.reduce((a, c) => a + c.src.length, 0));
+    $("#stChunks").textContent = fmt(S.chunks.length);
+  }
+  renderVisSummary();
+  $("#glossNote").textContent = !has ? "Carrega primeiro um livro." : ($("#glossary").value.trim() ? "Já tens glossário. Gerar de novo só acrescenta os termos que faltam." : "Recomendado antes de traduzir: demora um a dois minutos.");
+  renderRows(); updateProgress(); updateButtons(); updatePipeline(); setIdleState(); updatePdfLink();
+}
+function renderVisSummary(){
+  const box = $("#visSummary");
+  const vis = S.chunks.filter(c => c.type === "vision");
+  if (!S.chunks.length || !isPdf()){ box.innerHTML = ""; return; }
+  const by = {}; vis.forEach(c => by[c.why] = (by[c.why] || 0) + 1);
+  box.innerHTML = `<span class="chip v">${fmt(vis.length)} páginas vão como imagem</span>` + Object.entries(by).map(([k, n]) => `<span class="chip">${esc(k)}: ${fmt(n)}</span>`).join("") +
+    (canRechunk() ? "" : `<span class="chip">já não dá para mudar: há blocos traduzidos</span>`);
+}
+["#size","#vision"].forEach(id => $(id).addEventListener("change", async () => {
+  if (!canRechunk()){ renderVisSummary(); saveMetaSoon(); return; }
+  rebuildChunks(); afterChunks(); await saveAll();
+}));
+["#glossary","#style","#src","#tgt"].forEach(id => $(id).addEventListener("input", saveMetaSoon));
+$("#autoTerms").addEventListener("change", saveMetaSoon);
+const isTech = () => $("#kind").value === "tecnico";
+function syncKind(){ document.body.classList.toggle("is-tech", isTech()); }
+$("#kind").addEventListener("change", () => { syncKind(); saveMetaSoon(); });
+$("#area").addEventListener("input", saveMetaSoon);
+$("#firstParen").addEventListener("change", saveMetaSoon);
+
+/* ---------- cópia de segurança ---------- */
+$("#btnBackup").onclick = () => {
+  const data = JSON.stringify({ format:"tradutor-livros", v:3, meta: metaNow(), chunks: S.chunks.map(slim) });
+  saveFile((S.meta ? S.meta.name : "livro") + " (progresso da tradução).json", data);
+};
+$("#importFile").addEventListener("change", async ev => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+  if (S.running){ msg("#s1Msg", "warn", "Pausa a tradução atual antes de importar."); return; }
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.format !== "tradutor-livros" || !Array.isArray(j.chunks) || !j.meta || !j.meta.key) throw new Error("formato");
+    detachPdf(); applyBook(j.meta, j.chunks); await saveAll(); renderBooks();
+    msg("#s1Msg", "ok", `Cópia importada: “${j.meta.name}”, ${fmt(j.chunks.filter(c => c.status === "done").length)} de ${fmt(j.chunks.length)} blocos traduzidos.`);
+  } catch (e) { msg("#s1Msg", "bad", "Esse ficheiro não é uma cópia de segurança deste tradutor."); }
+});
+
+/* ---------- glossário ---------- */
+function parseGloss(){
+  return $("#glossary").value.split("\n").map(l => {
+    const k = l.indexOf("="); if (k < 1) return null;
+    const o = l.slice(0, k).trim(); let rest = l.slice(k + 1); let note = "";
+    const h = rest.indexOf("#"); if (h >= 0){ note = rest.slice(h + 1).trim(); rest = rest.slice(0, h); }
+    const t = rest.trim();
+    return o ? { o, t: t || o, note } : null;
+  }).filter(Boolean);
+}
+function relevantGloss(src){
+  const low = src.toLowerCase();
+  return parseGloss().filter(g => g.o.length >= 2 && low.includes(g.o.toLowerCase())).slice(0, 200)
+    .map(g => `${g.o} = ${g.t}${g.o.toLowerCase() === g.t.toLowerCase() ? " (NÃO traduzir)" : ""}${g.note ? "  — " + g.note : ""}`).join("\n");
+}
+function techRules(tgt){
+  const area = $("#area").value.trim() || "a área do livro";
+  return `Este é um livro técnico de ${area}. Para os termos técnicos que não estão no glossário, segue a convenção dos manuais universitários e da literatura técnica de ${area} escritos em ${tgt}:
+   - mantém em inglês os termos que essa literatura usa em inglês (por exemplo, em sistemas digitais: flip-flop, latch, clock, buffer, fan-out; em geral: software, hardware, firmware, bit, byte);
+   - usa a tradução consagrada quando ela existe (por exemplo, op-amp = amplificador operacional, abreviado AmpOp), respeitando as diferenças entre português de Portugal e do Brasil quando o destino for português;
+   - nunca inventes traduções literais para termos que ninguém usa traduzidos;
+   - não traduzas nem alteres código, pseudocódigo, nomes de variáveis e funções, fórmulas, unidades e símbolos, nomes de pinos e sinais (VCC, GND, CLK, Q, D), referências de componentes (R1, C3, U2), nomes de produtos, normas e comandos; traduz apenas os comentários dentro do código.${$("#firstParen").checked ? `
+   - na primeira vez que um termo técnico traduzido aparece num capítulo, põe o original em inglês entre parênteses, por exemplo "amplificador operacional (op-amp)"; nas seguintes, não.` : ""}`;
+}
+function addTerms(lines){
+  const have = new Set(parseGloss().map(g => g.o.toLowerCase()));
+  const add = [];
+  for (const l of lines){
+    const k = l.indexOf("="); if (k < 1) continue;
+    const o = l.slice(0, k).replace(/^[\s\-•*]+/, "").trim(), t = l.slice(k + 1).trim();
+    if (!o || o.length > 60 || !t || have.has(o.toLowerCase())) continue;
+    have.add(o.toLowerCase()); add.push(`${o} = ${t}`);
+  }
+  if (add.length){ const g = $("#glossary"); g.value = (g.value.trim() ? g.value.trim() + "\n" : "") + add.join("\n"); saveMetaSoon(); updatePipeline(); }
+  return add.length;
+}
+function nameCandidates(){
+  const counts = new Map();
+  const re = /\p{Lu}[\p{Ll}\p{M}'’\-]+(?:\s+(?:de|da|do|dos|das|of|the|von|van|del|la|le|al)?\s*\p{Lu}[\p{Ll}\p{M}'’\-]+)*/gu;
+  for (const c of S.chunks){
+    const text = c.src;
+    for (const m of text.matchAll(re)){
+      const before = text.slice(Math.max(0, m.index - 4), m.index);
+      if (m.index === 0 || /(^|[.!?…:"“«—–\n#])\s*$/.test(before)) continue;
+      const w = m[0].replace(/\s+/g, " ");
+      if (w.length < 3) continue;
+      counts.set(w, (counts.get(w) || 0) + 1);
+    }
+    if (isTech()){
+      for (const m of text.matchAll(/\b[A-Z][A-Z0-9]{1,6}s?\b|\b[a-z]{2,}-[a-z]{2,}\b/g)) counts.set(m[0], (counts.get(m[0]) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 150);
+}
+function bookSamples(){
+  const all = S.chunks.map(c => c.src).filter(Boolean);
+  if (!all.length) return "";
+  const out = [all[0].slice(0, 9000)];
+  const n = all.length, picks = Math.min(6, n - 1);
+  for (let k = 1; k <= picks; k++){ const c = all[Math.floor(n * k / (picks + 1))]; out.push(c.slice(0, 2200)); }
+  return out.join("\n\n[...]\n\n");
+}
+function parseJSON(t){
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a < 0 || b < a) throw new Error("A resposta não trouxe o glossário no formato esperado. Tenta outra vez.");
+  return JSON.parse(t.slice(a, b + 1));
+}
+$("#btnGloss").onclick = async () => {
+  if (!sample || !S.chunks.length || S.running) return;
+  const btn = $("#btnGloss"); btn.disabled = true; btn.textContent = "A analisar o livro…";
+  msg("#s2Msg", "info", "A procurar nomes e termos que se repetem no livro inteiro e a pedir as traduções ao Claude…");
+  try {
+    const cands = nameCandidates();
+    const tgtG = $("#tgt").value;
+    const techPart = isTech() ? `
+Este livro é técnico (${$("#area").value.trim() || "área por identificar"}). Dá prioridade aos termos técnicos da área e, para cada um, decide como a literatura técnica e os manuais universitários em ${tgtG} o escrevem:
+- se é usado em inglês (ex.: flip-flop, latch, clock, buffer), a "traducao" é o próprio termo em inglês;
+- se tem tradução consagrada (ex.: op-amp → amplificador operacional (AmpOp)), usa-a, respeitando a variante (Portugal ou Brasil) quando o destino for português;
+- nunca proponhas traduções literais que ninguém usa.
+Em cada termo, escreve em "nota" a razão numa frase curta, por exemplo "mantém-se em inglês na literatura técnica" ou "tradução consagrada; abreviatura AmpOp". Se não tiveres a certeza, diz isso na nota.
+Inclui também na lista as palavras e siglas que devem ficar intactas (siglas de normas, nomes de sinais, nomes de linguagens ou ferramentas).
+` : "";
+    const prompt = `Vais preparar a tradução de um livro inteiro para ${tgtG}. Tens duas fontes:
+1) a lista de palavras e siglas que mais se repetem no livro inteiro (com o número de ocorrências); muitas são nomes próprios ou termos técnicos, outras são só palavras comuns que podes ignorar;
+2) amostras do texto, extraídas automaticamente do ficheiro.
+
+Identifica:
+- o idioma de origem;
+- o género e o tom, numa frase curta;
+- até ${isTech() ? 120 : 80} termos que devem ser traduzidos sempre da mesma forma: personagens, lugares, organizações (normalmente mantêm-se, salvo se houver tradução consagrada em ${tgtG}), títulos, termos técnicos, palavras inventadas, alcunhas e formas de tratamento. Dá prioridade aos mais frequentes.
+${techPart}
+Responde APENAS com JSON válido, sem texto antes nem depois:
+{"idioma_origem":"...","tom":"...","termos":[{"original":"...","traducao":"...","nota":"..."}]}
+
+<frequentes>
+${cands.map(([w, n]) => `${w} (${n})`).join("\n") || "(nenhum)"}
+</frequentes>
+
+<amostras>
+${bookSamples()}
+</amostras>`;
+    const r = await sample(prompt, { modelTier: "default" });
+    const j = parseJSON(r.text);
+    const added = addTerms((j.termos || []).filter(t => t && t.original).map(t => `${String(t.original).trim()} = ${String(t.traducao || t.original).replace(/#/g, "").trim()}${t.nota ? "  # " + String(t.nota).replace(/\s+/g, " ").trim() : ""}`));
+    if (j.idioma_origem && /detetar/i.test($("#src").value)) $("#src").value = j.idioma_origem;
+    if (j.tom && !$("#style").value.trim()) $("#style").value = j.tom;
+    msg("#s2Msg", "ok", `Glossário com ${added} termos novos. Revê os que não te convencerem antes de traduzir.`);
+    saveMeta();
+  } catch (e) {
+    describeError(e, "#s2Msg", "Não consegui gerar o glossário.");
+  } finally {
+    btn.textContent = "Gerar glossário com o Claude"; updateButtons(); updatePipeline();
+  }
+};
+
+/* ---------- tradução ---------- */
+const TERMS_MARK = "@@@TERMOS@@@";
+function prevContext(i){
+  for (let k = i - 1; k >= Math.max(0, i - 3); k--){
+    const c = S.chunks[k];
+    if (c.status === "done" && c.out) return c.out.slice(-700);
+  }
+  return i > 0 ? "(excerto anterior no original) " + S.chunks[i-1].src.slice(-500) : "(início do livro)";
+}
+function commonRules(tgt, startN){
+  const style = $("#style").value.trim();
+  let n = startN, out = "";
+  if (isTech()) out += `\n${n++}. ` + techRules(tgt);
+  if (style) out += `\n${n++}. Sobre o livro e o estilo: ` + style;
+  return out;
+}
+function termsTail(){
+  return $("#autoTerms").checked ? `
+Depois da tradução, se no excerto aparecerem ${isTech() ? "termos técnicos, siglas," : ""} nomes próprios ou termos recorrentes importantes que NÃO estão no glossário acima, escreve numa linha só ${TERMS_MARK} e, por baixo, até 8 linhas no formato original = tradução${isTech() ? "  # razão curta (ex.: mantém-se em inglês na literatura técnica)" : ""}. Usa exatamente a tradução que usaste no texto. Se não houver, não escrevas essa marca.` : "";
+}
+const FORMAT_RULES = `Formato da resposta (Markdown simples):
+- parágrafos separados por uma linha em branco; títulos de capítulo ou secção começam por "# ";
+- fórmulas em LaTeX: $...$ dentro do texto e $$...$$ sozinhas numa linha para equações destacadas; mantém a numeração das equações com \\tag{...};
+- tabelas em Markdown (| a | b |, com a linha |---| depois do cabeçalho), com o texto das células traduzido;
+- figuras, esquemas e gráficos: não os descrevas; escreve só [Figura: legenda traduzida], ou [Figura] se não tiver legenda;
+- código entre \`\`\` e \`\`\`, sem traduzir o código (só os comentários);
+- não uses negrito nem itálico.`;
+function buildPrompt(i){
+  const c = S.chunks[i];
+  const tgt = $("#tgt").value;
+  const src = $("#src").value.trim();
+  const srcTxt = src && !/detetar/i.test(src) ? ` (o original está em ${src})` : "";
+  const gloss = relevantGloss(c.src);
+  return `És um tradutor profissional a traduzir um livro longo, bloco a bloco. Traduz para ${tgt} o excerto que está entre <texto> e </texto>${srcTxt}.
+
+Regras:
+1. Traduz tudo, do início ao fim, sem resumir, omitir nem acrescentar nada. Não incluas notas nem comentários teus.
+2. Mantém a ordem e a divisão em parágrafos: os parágrafos vêm separados por uma linha em branco; devolve-os separados da mesma forma.
+3. Se um parágrafo for o título de um capítulo, parte ou secção, começa essa linha com "# ".
+4. O texto foi extraído automaticamente e pode ter defeitos: números de página soltos, cabeçalhos repetidos, palavras partidas ou um parágrafo cortado ao meio. Corrige-os em silêncio e apaga números de página e cabeçalhos soltos. Se vierem fórmulas, escreve-as em LaTeX ($...$); se vierem tabelas ou código já marcados, mantém o formato.
+5. Usa sempre as traduções do glossário para os termos listados.
+6. Preserva o tom, o registo e o estilo do autor; os diálogos devem soar naturais em ${tgt}.${commonRules(tgt, 7)}
+
+Glossário para este excerto (original = tradução):
+${gloss || "(nenhum termo do glossário aparece neste excerto)"}
+
+Contexto para continuidade: final do excerto anterior. NÃO o traduzas nem o repitas.
+"""
+${prevContext(i)}
+"""
+
+<texto>
+${c.src}
+</texto>
+
+Responde apenas com a tradução do texto.${termsTail()}`;
+}
+function buildVisionPrompt(i){
+  const c = S.chunks[i];
+  const tgt = $("#tgt").value;
+  const gloss = relevantGloss(c.src);
+  const pages = c.p1 === c.p2 ? `a imagem da página ${c.p1}` : `as imagens das páginas ${c.p1} a ${c.p2}`;
+  const whole = c.type === "vision";
+  return `És um tradutor profissional a traduzir um livro longo para ${tgt}. Recebes ${pages} do livro e o texto extraído automaticamente ${whole ? "dessa página" : "do trecho a traduzir"}. O texto extraído pode estar incompleto ou baralhado, sobretudo nas fórmulas e tabelas: usa ${whole ? "a imagem" : "as imagens"} como fonte principal.
+
+Tarefa: ${whole ? "traduz a página inteira, de cima para baixo, na ordem de leitura (se tiver duas colunas, primeiro a da esquerda)." : "traduz apenas o trecho correspondente ao texto extraído abaixo, do seu início ao seu fim, usando as imagens para obter corretamente fórmulas, tabelas e símbolos."} Ignora cabeçalhos e rodapés repetidos e os números de página. Se a página começar a meio de uma frase, traduz a partir daí normalmente.
+
+Regras:
+1. Traduz tudo, sem resumir, omitir nem acrescentar nada. Não incluas notas nem comentários teus.
+2. Usa sempre as traduções do glossário para os termos listados.
+3. Fórmulas: transcreve-as exatamente em LaTeX, sem as traduzir; só o texto à volta (e palavras dentro de \\text{...}) é traduzido.
+4. Texto dentro de figuras e esquemas (rótulos, nomes de componentes) não se traduz; traduz só a legenda.${commonRules(tgt, 5)}
+
+${FORMAT_RULES}
+
+Glossário (original = tradução):
+${gloss || "(nenhum termo do glossário aparece no texto extraído)"}
+
+Contexto para continuidade: final do bloco anterior. NÃO o traduzas nem o repitas.
+"""
+${prevContext(i)}
+"""
+
+<texto_extraido>
+${c.src || "(a página não tem texto extraível: lê tudo da imagem)"}
+</texto_extraido>
+
+Responde apenas com a tradução.${termsTail()}`;
+}
+async function renderPageBlob(n, maxW){
+  const page = await S.pdfDoc.getPage(n);
+  const v1 = page.getViewport({ scale: 1 });
+  const scale = Math.min(2.6, (maxW || 1400) / v1.width);
+  const vp = page.getViewport({ scale });
+  const cv = document.createElement("canvas");
+  cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  page.cleanup();
+  const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
+  cv.width = cv.height = 0;
+  return blob;
+}
+function cleanOut(t){
+  t = t.trim();
+  const w = t.match(/^```(?:markdown|md)?\s*\n([\s\S]*)\n```$/i);
+  if (w && !/```/.test(w[1])) t = w[1];
+  return t.replace(/^\s*<\/?texto(_extraido)?>\s*$/gim, "").trim();
+}
+function isAbort(e){ return e && (e.name === "AbortError" || e.code === "aborted" || e.code === "cancelled"); }
+const usesVision = c => c.type === "vision" || c.vis;
+
+async function translateOne(i, signal){
+  const c = S.chunks[i];
+  const prevStatus = c.status, prevErr = c.err;
+  let vision = usesVision(c);
+  let images = null;
+  if (vision && !(await imagesAllowed())) vision = false; // sem imagens nesta sessão: usa o texto extraído
+  if (vision){
+    if (!S.pdfDoc) { const e = new Error("Esta página precisa do PDF original. Carrega o mesmo ficheiro outra vez."); e.code = "need_pdf"; throw e; }
+    images = [];
+    for (let p = c.p1; p <= Math.min(c.p2, c.p1 + 2); p++) images.push(await renderPageBlob(p, c.p2 > c.p1 ? 1100 : 1400));
+  }
+  S.current = i;
+  c.status = "working"; c.err = ""; renderRow(i); updateProgress();
+  setState("run", `A traduzir o bloco ${fmt(i + 1)} de ${fmt(S.chunks.length)}${vision ? " (com imagem)" : ""}`, `${unitLbl(c.p1, c.p2)}${S.sessionDone ? ` · ${fmt(S.sessionDone)} feitos nesta sessão` : ""}`);
+  const live = $("#live");
+  const t0 = Date.now();
+  try {
+    const opts = { modelTier: "default", signal, onText: ({ text }) => {
+      const shown = text.split(TERMS_MARK)[0];
+      live.textContent = shown.slice(-600);
+      const ta = document.getElementById("ta-" + i); if (ta) ta.value = shown;
+    } };
+    if (images) opts.images = images;
+    const r = await sample(vision ? buildVisionPrompt(i) : buildPrompt(i), opts);
+    let text = r.text || "";
+    const k = text.lastIndexOf(TERMS_MARK);
+    let newTerms = 0;
+    if (k >= 0){ const tail = text.slice(k + TERMS_MARK.length); text = text.slice(0, k); if ($("#autoTerms").checked) newTerms = addTerms(tail.split("\n")); }
+    c.out = cleanOut(text);
+    if (r.truncated){ c.status = "cut"; c.err = "A resposta foi cortada a meio porque o bloco é grande demais."; }
+    else if (!c.out){ c.status = "error"; c.err = "A resposta veio vazia."; }
+    else c.status = "done";
+    S.times.push(Date.now() - t0); if (S.times.length > 10) S.times.shift();
+    if (newTerms) S.newTermsSession = (S.newTermsSession || 0) + newTerms;
+    return c.status;
+  } catch (e) {
+    c.status = prevStatus; c.err = prevErr;
+    throw e;
+  } finally {
+    live.textContent = "";
+    renderRow(i); updateProgress(); saveChunk(i); saveMetaSoon();
+  }
+}
+function splitInPlace(i){
+  const c = S.chunks[i];
+  if (c.type === "vision") return false;
+  let parts = c.src.split(/\n\n+/);
+  if (parts.length < 2) parts = splitLong(c.src, Math.ceil(c.src.length / 2));
+  if (parts.length < 2) return false;
+  const half = Math.ceil(parts.length / 2);
+  const mk = arr => ({ type:"text", vis:c.vis, src: arr.join("\n\n"), p1: c.p1, p2: c.p2, out: "", status: "pending", err: "" });
+  S.chunks.splice(i, 1, mk(parts.slice(0, half)), mk(parts.slice(half)));
+  saveAll(); renderRows(); updateProgress();
+  return true;
+}
+
+/* esperas canceláveis (limite de uso ou erro temporário) */
+function sleepCancellable(ms, title, why){
+  return new Promise(resolve => {
+    const until = Date.now() + ms;
+    const tick = () => {
+      const left = Math.max(0, until - Date.now());
+      const mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
+      const at = new Date(until).toLocaleTimeString("pt-PT", { hour:"2-digit", minute:"2-digit" });
+      setState("wait", title, `${why} Nova tentativa às ${at} (faltam ${mm}:${String(ss).padStart(2, "0")}).`);
+      if (left <= 0) done(true);
+    };
+    const iv = setInterval(tick, 1000);
+    const done = v => { clearInterval(iv); S.wait = null; $("#btnNow").classList.add("hidden"); resolve(v); };
+    S.wait = { done };
+    $("#btnNow").classList.remove("hidden");
+    tick();
+  });
+}
+$("#btnNow").onclick = () => { if (S.wait) S.wait.done(true); };
+
+function describeError(e, where, prefix){
+  const code = e && e.code, m = (e && e.message) || String(e);
+  if (isAbort(e)) { msg(where, "info", "Em pausa."); return; }
+  if (code === "rate_limited") msg(where, "warn", prefix + " Atingiste o limite de uso do teu plano por agora. Tenta mais tarde.");
+  else if (code === "not_granted") msg(where, "bad", prefix + " A página não tem autorização para usar o Claude. Quando aparecer o pedido de permissão, aceita-o.");
+  else msg(where, "bad", prefix + " " + m);
+}
+function nextPending(mode){
+  return S.chunks.findIndex(c => c.status === "pending" && (!usesVision(c) || S.pdfDoc || S.imgOK === false) && (mode !== "sampleVis" || usesVision(c)));
+}
+async function runQueue(mode){
+  if (S.running || !sample) return;
+  if (S.chunks.some(usesVision)) await imagesAllowed();
+  if (nextPending(mode) < 0){
+    const visLeft = S.chunks.filter(c => c.status === "pending" && usesVision(c)).length;
+    msg("#s3Msg", visLeft ? "warn" : "ok", visLeft ? (S.pdfDoc ? "As páginas com imagem não podem ser enviadas nesta sessão." : `Faltam ${fmt(visLeft)} páginas com imagem: carrega o mesmo PDF na etapa 1 para as traduzir.`) : "Não há blocos por traduzir. Revê os que têm problemas na etapa 4.");
+    return;
+  }
+  if (mode === "all" && !$("#glossary").value.trim() && !S.warnedGloss){
+    S.warnedGloss = true;
+    msg("#s3Msg", "warn", "Ainda não tens glossário. Num livro grande, sem ele os nomes e termos podem variar. Carrega outra vez em Traduzir tudo para avançar mesmo assim.");
+    return;
+  }
+  S.running = true; S.stopReq = false; S.sessionDone = 0; S.newTermsSession = 0; S.waitLevel = 0; S.sampleIndex = null;
+  msg("#s3Msg", "", ""); updateButtons(); updatePipeline(); wakeOn();
+  const limit = mode === "all" ? (+$("#batch").value || Infinity) : 1;
+  let fails = 0, reason = "end";
+  while (true){
+    if (S.stopReq){ reason = "stop"; break; }
+    const i = nextPending(mode);
+    if (i < 0){ reason = "end"; break; }
+    if (S.sessionDone >= limit){ reason = "batch"; break; }
+    S.ctrl = new AbortController();
+    try {
+      const res = await translateOne(i, S.ctrl.signal);
+      fails = 0; S.waitLevel = 0;
+      if (res === "cut"){ if (splitInPlace(i)) continue; }
+      S.sessionDone++;
+      if (mode !== "all") S.sampleIndex = i;
+    } catch (e) {
+      if (isAbort(e) || S.stopReq){ reason = "stop"; break; }
+      if (e && e.code === "not_granted"){ reason = "denied"; break; }
+      if (e && (e.code === "need_pdf" || e.code === "no_images")){ S.imgOK = e.code === "no_images" ? false : S.imgOK; msg("#s3Msg", "warn", e.message + " Continuo com os blocos de texto."); continue; }
+      if (e && e.code === "rate_limited"){
+        if (!$("#autoWait").checked){ reason = "limit"; break; }
+        const mins = WAIT_STEPS[Math.min(S.waitLevel, WAIT_STEPS.length - 1)]; S.waitLevel++;
+        const go = await sleepCancellable(mins * 60000, "À espera de mais limite", "O limite de uso do teu plano acabou por agora; o progresso está guardado.");
+        if (!go || S.stopReq){ reason = "stop"; break; }
+        continue;
+      }
+      fails++;
+      if (fails >= 3){
+        const c = S.chunks[i]; c.status = "error"; c.err = "Falhou 3 vezes: " + ((e && e.message) || "erro desconhecido") + ". Tenta retraduzir mais tarde.";
+        renderRow(i); saveChunk(i); fails = 0; continue;
+      }
+      const go = await sleepCancellable(fails === 1 ? 20000 : 90000, "Erro temporário", `O pedido do bloco ${i + 1} falhou (${(e && e.message) || "sem detalhe"}).`);
+      if (!go || S.stopReq){ reason = "stop"; break; }
+    }
+  }
+  S.running = false; S.ctrl = null; S.current = -1; wakeOff();
+  await saveMeta(); renderBooks(); updateButtons(); updatePipeline();
+  const left = S.chunks.filter(c => c.status === "pending").length;
+  const visLeft = S.chunks.filter(c => c.status === "pending" && usesVision(c)).length;
+  const probs = S.chunks.filter(c => c.status === "error" || c.status === "cut").length;
+  const terms = S.newTermsSession ? ` Entraram ${S.newTermsSession} termos novos no glossário.` : "";
+  if (reason === "denied") setState("error", "Sem autorização", "A página não pode usar o Claude. Aceita o pedido de permissão e tenta de novo.");
+  else if (reason === "limit") setState("wait", "Limite atingido", "O limite do teu plano acabou por agora. O progresso está guardado: carrega em Continuar mais tarde.");
+  else if (reason === "stop") setState("idle", "Em pausa", `${fmt(S.sessionDone)} blocos feitos nesta sessão. Carrega em Continuar quando quiseres.${terms}`);
+  else if (mode !== "all" && S.sampleIndex != null) setState("idle", "Amostra pronta", `Vê o bloco ${S.sampleIndex + 1} na etapa 4. Se estiver bem, carrega em Traduzir tudo; se não, ajusta o glossário ou o estilo e retraduz.${terms}`);
+  else if (reason === "batch") setState("idle", "Lote terminado", `Traduzi ${fmt(S.sessionDone)} blocos, como pediste. Faltam ${fmt(left)}.${terms}`);
+  else if (left === 0 && probs === 0) setState("done", "Livro traduzido", `Todos os ${fmt(S.chunks.length)} blocos estão prontos. Revê e descarrega na etapa 4.`);
+  else if (visLeft && visLeft === left && !S.pdfDoc) setState("idle", "Faltam as páginas com imagem", `${fmt(visLeft)} páginas precisam do PDF original: carrega o mesmo ficheiro na etapa 1 e carrega em Continuar.`);
+  else setState("error", "Terminado com problemas", `${fmt(probs)} bloco(s) precisam de atenção. Filtra por Com problemas na etapa 4.`);
+  if (mode !== "all" && S.sampleIndex != null) goToBlock(S.sampleIndex);
+}
+$("#btnSample").onclick = () => runQueue("sample");
+$("#btnSampleVis").onclick = () => runQueue("sampleVis");
+$("#btnAll").onclick = () => runQueue("all");
+$("#btnStop").onclick = () => { S.stopReq = true; if (S.wait) S.wait.done(false); if (S.ctrl) S.ctrl.abort(); };
+
+async function retranslate(i, withVision){
+  if (S.running || !sample) return;
+  const c = S.chunks[i];
+  if (withVision) c.vis = true;
+  S.running = true; S.ctrl = new AbortController(); updateButtons();
+  try {
+    const res = await translateOne(i, S.ctrl.signal);
+    if (res === "cut" && splitInPlace(i)) msg("#s4Msg", "info", "O bloco era grande demais e foi dividido em dois. Traduz os novos blocos com Traduzir este ou Continuar.");
+    else msg("#s4Msg", "", "");
+  } catch (e) { describeError(e, "#s4Msg", `Não consegui retraduzir o bloco ${i + 1}.`); }
+  S.running = false; S.ctrl = null; S.current = -1; saveMeta(); updateButtons(); updatePipeline(); setIdleState();
+}
+
+/* ---------- ecrã ligado ---------- */
+let wl = null;
+async function wakeOn(){
+  if (!$("#wake").checked || wl) return;
+  try { wl = await navigator.wakeLock.request("screen"); wl.addEventListener("release", () => { wl = null; }); }
+  catch (e) { $("#wakeNote").textContent = "O browser não deixou manter o ecrã ligado aqui. Desliga a suspensão automática nas definições do computador enquanto traduzes."; }
+}
+function wakeOff(){ try { if (wl) wl.release(); } catch (e) {} wl = null; }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.running) wakeOn(); });
+$("#wake").addEventListener("change", () => { if ($("#wake").checked && S.running) wakeOn(); else if (!$("#wake").checked) wakeOff(); });
+
+/* ---------- revisão paginada ---------- */
+function statusLabel(s){ return { pending:"Por traduzir", working:"A traduzir…", done:"Traduzido", error:"Erro", cut:"Cortado" }[s] || s; }
+function visible(c){
+  if (S.filter === "done") return c.status === "done";
+  if (S.filter === "prob") return c.status === "error" || c.status === "cut";
+  if (S.filter === "vis") return usesVision(c);
+  return true;
+}
+function filteredIdx(){ const out = []; S.chunks.forEach((c, i) => { if (visible(c)) out.push(i); }); return out; }
+function rowHTML(c, i){
+  const problem = c.status === "error" || c.status === "cut";
+  const dis = S.running || !sample ? "disabled" : "";
+  const canVis = isPdf() && c.type !== "vision" && !c.vis;
+  return `<div class="row-head"><span class="num">Bloco ${fmt(i + 1)}</span><span class="pg">${unitLbl(c.p1, c.p2)}</span><span class="pill ${c.status}">${statusLabel(c.status)}</span>
+    ${usesVision(c) ? `<span class="pill vision">Com imagem${c.why ? ": " + esc(c.why) : ""}</span>` : ""}<span class="sp"></span>
+    ${isPdf() ? `<button class="small" data-act="view" data-i="${i}" ${S.pdfDoc ? "" : "disabled"}>Ver página</button>` : ""}
+    ${canVis ? `<button class="small" data-act="vis" data-i="${i}" ${dis}>Retraduzir com imagem</button>` : ""}
+    <button class="small" data-act="re" data-i="${i}" ${dis}>${c.status === "pending" ? "Traduzir este" : "Retraduzir"}</button></div>
+    ${problem && c.err ? `<div class="err">${esc(c.err)}</div>` : ""}
+    <div class="cols"><div class="orig" id="or-${i}">${esc(c.src || "(sem texto extraído: a página vai como imagem)")}</div>
+    <textarea id="ta-${i}" aria-label="Tradução do bloco ${i + 1}" placeholder="Ainda não traduzido" ${c.status === "working" ? "readonly" : ""}>${esc(c.out || "")}</textarea></div>`;
+}
+function renderRows(){
+  const box = $("#rows");
+  if (!S.chunks.length){ $("#pager").classList.add("hidden"); return; }
+  $("#pager").classList.remove("hidden");
+  const idx = filteredIdx();
+  const pages = Math.max(1, Math.ceil(idx.length / PER));
+  S.view = Math.min(Math.max(0, S.view), pages - 1);
+  const slice = idx.slice(S.view * PER, S.view * PER + PER);
+  box.innerHTML = slice.length ? slice.map(i => `<article class="row" id="row-${i}" data-status="${S.chunks[i].status}">${rowHTML(S.chunks[i], i)}</article>`).join("")
+    : `<p class="note">Não há blocos neste filtro.</p>`;
+  $("#pgInfo").textContent = `Página ${fmt(S.view + 1)} de ${fmt(pages)} · ${fmt(idx.length)} blocos`;
+  $("#pgPrev").disabled = S.view === 0; $("#pgNext").disabled = S.view >= pages - 1;
+  $("#pgGo").max = S.chunks.length;
+}
+function renderRow(i){
+  const el = document.getElementById("row-" + i); const c = S.chunks[i];
+  if (!el || !c) return;
+  el.dataset.status = c.status; el.innerHTML = rowHTML(c, i);
+}
+function goToBlock(i){
+  if (i < 0 || i >= S.chunks.length) return;
+  if (!visible(S.chunks[i])) setFilter("all", true);
+  const pos = filteredIdx().indexOf(i);
+  S.view = Math.floor(pos / PER); renderRows();
+  document.getElementById("row-" + i)?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+$("#pgPrev").onclick = () => { S.view--; renderRows(); };
+$("#pgNext").onclick = () => { S.view++; renderRows(); };
+$("#pgGo").addEventListener("change", () => { const n = +$("#pgGo").value; if (n >= 1) goToBlock(n - 1); });
+$("#pgCur").onclick = () => {
+  const i = S.current >= 0 ? S.current : S.chunks.findIndex(c => c.status !== "done");
+  goToBlock(i >= 0 ? i : S.chunks.length - 1);
+};
+$("#rows").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-act]"); if (!b) return;
+  const i = +b.dataset.i;
+  if (b.dataset.act === "re") retranslate(i, false);
+  if (b.dataset.act === "vis") retranslate(i, true);
+  if (b.dataset.act === "view" && S.pdfDoc){
+    const c = S.chunks[i], box = document.getElementById("or-" + i);
+    if (b.dataset.on === "1"){ box.textContent = c.src || ""; b.dataset.on = ""; b.textContent = "Ver página"; return; }
+    b.disabled = true; b.textContent = "A abrir…";
+    try {
+      box.innerHTML = "";
+      for (let p = c.p1; p <= Math.min(c.p2, c.p1 + 2); p++){ const url = URL.createObjectURL(await renderPageBlob(p, 900)); const img = document.createElement("img"); img.alt = "Página " + p + " do original"; img.src = url; box.appendChild(img); }
+      b.dataset.on = "1"; b.textContent = "Ver texto";
+    } catch (e) { box.textContent = c.src; b.textContent = "Ver página"; }
+    b.disabled = false;
+  }
+});
+$("#rows").addEventListener("input", ev => {
+  const ta = ev.target; if (!ta.id || !ta.id.startsWith("ta-")) return;
+  const i = +ta.id.slice(3); const c = S.chunks[i]; if (!c || c.status === "working") return;
+  c.out = ta.value;
+  if (c.out.trim() && c.status !== "done"){ c.status = "done"; c.err = ""; const el = document.getElementById("row-" + i); el.dataset.status = "done"; const p = el.querySelector(".pill"); p.className = "pill done"; p.textContent = statusLabel("done"); }
+  updateProgress(); updateButtons(); saveChunkSoon(i);
+});
+function setFilter(f, silent){
+  S.filter = f; S.view = 0;
+  [["#fAll","all"],["#fDone","done"],["#fVis","vis"],["#fProb","prob"]].forEach(([id, v]) => $(id).setAttribute("aria-pressed", String(v === f)));
+  if (!silent) renderRows();
+}
+$("#fAll").onclick = () => setFilter("all"); $("#fDone").onclick = () => setFilter("done"); $("#fVis").onclick = () => setFilter("vis"); $("#fProb").onclick = () => setFilter("prob");
+
+/* ---------- estado ---------- */
+function msg(sel, kind, text){ const el = $(sel); el.className = "msg " + (kind || ""); el.textContent = text; }
+function setState(s, title, sub){ $("#state").dataset.s = s; $("#stateTitle").textContent = title; $("#stateSub").textContent = sub || ""; }
+function setIdleState(){
+  if (S.running) return;
+  if (!S.chunks.length){ setState("idle", "Parado", "Carrega um livro para começar."); return; }
+  const d = S.chunks.filter(c => c.status === "done").length, n = S.chunks.length;
+  if (d === n) setState("done", "Livro traduzido", `Todos os ${fmt(n)} blocos estão prontos.`);
+  else setState("idle", d ? "Em pausa" : "Pronto para traduzir", d ? `${fmt(d)} de ${fmt(n)} blocos feitos. Carrega em Continuar.` : `${fmt(n)} blocos por traduzir.`);
+}
+function updateProgress(){
+  const n = S.chunks.length, d = S.chunks.filter(c => c.status === "done").length;
+  $("#bar").style.width = n ? (d / n * 100) + "%" : "0";
+  $("#progText").textContent = `${fmt(d)} de ${fmt(n)} blocos traduzidos${n ? ` (${Math.floor(d / n * 100)}%)` : ""}`;
+  $("#stDone").textContent = fmt(d);
+  if (S.times.length && n){
+    const avg = S.times.reduce((a, b) => a + b, 0) / S.times.length;
+    const left = S.chunks.filter(c => c.status === "pending" || c.status === "working").length;
+    const min = Math.round(avg * left / 60000);
+    const h = Math.floor(min / 60), m = min % 60;
+    $("#etaText").textContent = left ? `faltam cerca de ${h ? h + " h " : ""}${m} min de tradução, sem contar esperas pelo limite` : "";
+  } else $("#etaText").textContent = "";
+}
+function updateButtons(){
+  const has = S.chunks.length > 0, can = has && !!sample && !S.running;
+  const anyDone = S.chunks.some(c => c.status === "done");
+  const anyPending = S.chunks.some(c => c.status === "pending");
+  const anyVisPending = S.chunks.some(c => c.status === "pending" && usesVision(c));
+  $("#btnGloss").disabled = !can;
+  $("#btnSample").disabled = !can || !anyPending;
+  $("#btnSampleVis").disabled = !can || !anyVisPending || !S.pdfDoc;
+  $("#btnAll").disabled = !can || !anyPending;
+  $("#btnAll").textContent = anyDone && anyPending ? "Continuar" : "Traduzir tudo";
+  $("#btnStop").disabled = !S.running;
+  $("#btnPdf").disabled = !anyDone || !downloads;
+  $("#btnBi").disabled = !anyDone || !downloads || !S.pdfDoc;
+  $("#btnEpub").disabled = !anyDone || !downloads;
+  $("#btnTxt").disabled = !anyDone || !downloads;
+  $("#btnBackup").disabled = !has || !downloads;
+  $("#btnCopy").disabled = !anyDone;
+  $("#size").disabled = $("#vision").disabled = !canRechunk() || S.running;
+  document.querySelectorAll('button[data-act="re"],button[data-act="vis"]').forEach(b => b.disabled = S.running || !sample);
+  document.querySelectorAll('button[data-act="view"]').forEach(b => b.disabled = !S.pdfDoc);
+}
+function updatePipeline(){
+  const has = S.chunks.length > 0, gl = !!$("#glossary").value.trim();
+  const d = S.chunks.filter(c => c.status === "done").length, all = has && d === S.chunks.length;
+  const st = [has ? "done" : "active", has ? (gl || d ? "done" : "active") : "", all ? "done" : (has && (gl || d) ? "active" : ""), all ? "done" : (d ? "active" : "")];
+  ["#p1","#p2","#p3","#p4"].forEach((id, k) => { $(id).className = st[k]; });
+}
+$("#glossary").addEventListener("input", updatePipeline);
+window.addEventListener("beforeunload", () => { if (S.key) saveMeta(); });
+
+/* ---------- interpretar a tradução (Markdown simples) ---------- */
+function parseBlocks(md){
+  const lines = md.replace(/\r/g, "").split("\n");
+  const out = []; let para = [];
+  const flush = () => { if (para.length){ const t = para.join(" ").replace(/\s+/g, " ").trim(); if (t) pushPara(t); para = []; } };
+  const pushPara = t => {
+    t = t.replace(/\*\*(.+?)\*\*/g, "$1").replace(/(^|\s)__(.+?)__(?=\s|$)/g, "$1$2");
+    if (/^#{1,6}\s+/.test(t)) out.push({ type:"h", text:t.replace(/^#{1,6}\s+/, ""), level:(t.match(/^#+/)[0].length) });
+    else if (/^\[(figura|figure|fig\.?|imagem)\b[^\]]*\]$/i.test(t)) out.push({ type:"fig", text:t.slice(1, -1).replace(/^(figura|figure|fig\.?|imagem)\s*:?\s*/i, "") });
+    else out.push({ type:"p", text:t });
+  };
+  for (let i = 0; i < lines.length; i++){
+    const l = lines[i], tl = l.trim();
+    if (/^```/.test(tl)){
+      flush(); const code = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i].trim()); i++) code.push(lines[i]);
+      out.push({ type:"code", text:code.join("\n") }); continue;
+    }
+    if (/^\$\$/.test(tl) || /^\\\[/.test(tl)){
+      flush();
+      const closer = tl.startsWith("$$") ? "$$" : "\\]";
+      let buf = tl.slice(2);
+      if (buf.trim().endsWith(closer) && buf.trim().length >= closer.length) buf = buf.trim().slice(0, -closer.length);
+      else { for (i++; i < lines.length; i++){ const t2 = lines[i]; if (t2.trim().endsWith(closer)){ buf += "\n" + t2.trim().slice(0, -closer.length); break; } buf += "\n" + t2; } }
+      out.push({ type:"math", text:buf.trim() }); continue;
+    }
+    if (/^\|.*\|\s*$/.test(tl)){
+      flush(); const rows = [];
+      for (; i < lines.length && /^\|.*\|\s*$/.test(lines[i].trim()); i++){
+        const r = lines[i].trim();
+        if (/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(r)) continue;
+        rows.push(r.replace(/^\|/, "").replace(/\|\s*$/, "").split("|").map(x => x.trim()));
+      }
+      i--; if (rows.length) out.push({ type:"table", rows }); continue;
+    }
+    if (!tl){ flush(); continue; }
+    if (/^#{1,6}\s+/.test(tl)){ flush(); para.push(tl); flush(); continue; }
+    para.push(tl);
+  }
+  flush();
+  return out;
+}
+function bookBlocks(){
+  const out = [];
+  S.chunks.forEach((c, i) => {
+    if (c.status !== "done" || !c.out.trim()){ out.push({ type:"missing", text:`[Bloco ${i + 1} (${unitLbl(c.p1, c.p2)}) ainda por traduzir]`, ci:i }); return; }
+    for (const b of parseBlocks(c.out)){ b.ci = i; out.push(b); }
+  });
+  return out;
+}
+const CHAPTER_RE = /^(cap[ií]tulo|chapter|parte|part|livro|book)\b/i;
+function plainText(){
+  return bookBlocks().map(b => {
+    if (b.type === "h") return "\n" + (CHAPTER_RE.test(b.text) || b.level === 1 ? b.text.toUpperCase() : b.text) + "\n";
+    if (b.type === "math") return "$$ " + b.text + " $$";
+    if (b.type === "table") return b.rows.map(r => "| " + r.join(" | ") + " |").join("\n");
+    if (b.type === "code") return b.text;
+    if (b.type === "fig") return "[Figura" + (b.text ? ": " + b.text : "") + "]";
+    return b.text;
+  }).join("\n\n").trim() + "\n";
+}
+
+/* ---------- fórmulas (MathJax, carregado só quando é preciso) ---------- */
+let mjReady = null;
+function loadMathJax(){
+  if (mjReady) return mjReady;
+  window.MathJax = { svg: { fontCache: "none" }, startup: { typeset: false } };
+  mjReady = loadScript("https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.js").then(() => MathJax.startup.promise).catch(e => { mjReady = null; throw e; });
+  return mjReady;
+}
+async function mathPng(latex, display, fontPt){
+  const node = MathJax.tex2svg(latex, { display });
+  const svg = node.querySelector("svg");
+  if (!svg || svg.querySelector("[data-mml-node='merror']")) throw new Error("LaTeX inválido");
+  const exPt = fontPt * 0.442;
+  const wEx = parseFloat(svg.getAttribute("width")), hEx = parseFloat(svg.getAttribute("height"));
+  const va = parseFloat(((svg.getAttribute("style") || "").match(/vertical-align:\s*(-?[\d.]+)ex/) || [0, 0])[1]);
+  const w = wEx * exPt, h = hEx * exPt, drop = -va * exPt;
+  const k = 4;
+  svg.setAttribute("width", (w * k).toFixed(1)); svg.setAttribute("height", (h * k).toFixed(1));
+  svg.setAttribute("style", "color:#14181d"); svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("imagem da fórmula")); img.src = url; });
+    const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.ceil(w * k)); cv.height = Math.max(1, Math.ceil(h * k));
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(r => cv.toBlob(r, "image/png"));
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), w, h, drop };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/* ---------- PDF ---------- */
+let fontBytes = null;
+async function loadFonts(){
+  if (fontBytes) return fontBytes;
+  const names = ["DejaVuSerifCondensed.ttf", "DejaVuSerifCondensed-Bold.ttf", "DejaVuSerifCondensed-Italic.ttf", "DejaVuSansMono.ttf"];
+  const arr = await Promise.all(names.map(n => fetch("fonts/" + n).then(r => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); })));
+  fontBytes = arr; return arr;
+}
+const WINANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+const toWinAnsi = s => s.normalize("NFC").replace(/[‐‑‒−]/g, "-").replace(/[ -​  　]/g, " ").replace(/[^\x20-\x7e\xa0-\xff]/g, ch => WINANSI_EXTRA.includes(ch) ? ch : "?");
+
+async function buildPDF(bilingual, onProg){
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const doc = await PDFDocument.create();
+  doc.setTitle((S.meta ? S.meta.name : "Livro") + " (tradução)");
+  let F, unicode = true;
+  try {
+    const fb = await loadFonts();
+    doc.registerFontkit(window.fontkit);
+    F = { r: await doc.embedFont(fb[0], { subset: true }), b: await doc.embedFont(fb[1], { subset: true }), i: await doc.embedFont(fb[2], { subset: true }), m: await doc.embedFont(fb[3], { subset: true }) };
+  } catch (e) {
+    unicode = false;
+    F = { r: await doc.embedFont(StandardFonts.TimesRoman), b: await doc.embedFont(StandardFonts.TimesRomanBold), i: await doc.embedFont(StandardFonts.TimesRomanItalic), m: await doc.embedFont(StandardFonts.Courier) };
+  }
+  const T = s => unicode ? s.normalize("NFC").replace(/[​﻿]/g, "") : toWinAnsi(s);
+  const blocks = bookBlocks();
+  const W = 419.53, H = 595.28, m = 50, mb = 58, tw = W - 2 * m, fs = 10.5, lh = fs * 1.45, ind = 14;
+  const ink = rgb(0.08, 0.1, 0.13), grey = rgb(0.42, 0.45, 0.5);
+
+  /* fórmulas: pré-desenhar */
+  const mathCache = new Map();
+  const needMath = blocks.some(b => b.type === "math" || ((b.type === "p" || b.type === "h") && /\$[^$]+\$/.test(b.text)));
+  let mathOK = false;
+  if (needMath){ try { await loadMathJax(); mathOK = true; } catch (e) { mathOK = false; } }
+  async function getMath(latex, display, size){
+    const key = (display ? "D" : "I") + size + "|" + latex;
+    if (mathCache.has(key)) return mathCache.get(key);
+    let v = null;
+    if (mathOK){ try { const r = await mathPng(latex, display, size); v = { img: await doc.embedPng(r.bytes), w: r.w, h: r.h, drop: r.drop }; } catch (e) { v = null; } }
+    mathCache.set(key, v); return v;
+  }
+
+  let page = null, y = 0, fresh = true, pageNo = 0;
+  const footers = [];
+  const newPage = label => { page = doc.addPage([W, H]); y = H - m; fresh = true; pageNo++; footers.push({ page, label }); };
+  let curLabel = "";
+  const ensure = need => { if (!page || y - need < mb) newPage(curLabel); };
+  const textW = (t, f, s) => f.widthOfTextAtSize(t, s);
+
+  async function tokens(text, size){
+    const out = []; const re = /\$([^$\n]+?)\$/g; let last = 0, mm, sp = false;
+    const addText = s => { for (const part of s.split(/(\s+)/)){ if (!part) continue; if (/^\s+$/.test(part)){ sp = true; continue; } out.push({ k:"w", t:T(part), sp }); sp = false; } };
+    while ((mm = re.exec(text))){
+      addText(text.slice(last, mm.index));
+      const im = await getMath(mm[1], false, size);
+      if (im) out.push({ k:"m", im, sp }); else out.push({ k:"w", t:T(mm[1]), sp, mono:true });
+      sp = false; last = re.lastIndex;
+    }
+    addText(text.slice(last));
+    return out;
+  }
+  async function drawFlow(text, { font = F.r, size = fs, indent = 0, align = "left", color = ink, lead = 1.45 } = {}){
+    const toks = await tokens(text, size);
+    const spaceW = textW(" ", font, size);
+    const lines = []; let cur = [], wsum = 0;
+    const tokW = t => t.k === "m" ? t.im.w : textW(t.t, t.mono ? F.m : font, size);
+    for (const t of toks){
+      const lim = tw - (lines.length === 0 ? indent : 0);
+      const add = (cur.length && t.sp ? spaceW : 0) + tokW(t);
+      if (cur.length && wsum + add > lim){ lines.push(cur); cur = []; wsum = 0; }
+      cur.push(t); wsum += (cur.length > 1 && t.sp ? spaceW : 0) + tokW(t);
+    }
+    if (cur.length) lines.push(cur);
+    lines.forEach((ln, li) => {
+      let asc = size * 0.78, desc = size * (lead - 0.78);
+      for (const t of ln) if (t.k === "m"){ asc = Math.max(asc, t.im.h - t.im.drop + 1); desc = Math.max(desc, t.im.drop + 2); }
+      ensure(asc + desc);
+      const base = y - asc;
+      const lw = ln.reduce((a, t, k) => a + (k && t.sp ? spaceW : 0) + tokW(t), 0);
+      let x = m + (li === 0 ? indent : 0);
+      if (align === "center") x = m + (tw - lw) / 2;
+      ln.forEach((t, k) => {
+        if (k && t.sp) x += spaceW;
+        if (t.k === "m") page.drawImage(t.im.img, { x, y: base - t.im.drop, width: t.im.w, height: t.im.h });
+        else page.drawText(t.t, { x, y: base, size, font: t.mono ? F.m : font, color });
+        x += tokW(t);
+      });
+      y = base - desc; fresh = false;
+    });
+  }
+  async function drawMathBlock(latex){
+    const im = await getMath(latex, true, fs * 1.15);
+    if (!im){ await drawCode(latex); return; }
+    let w = im.w, h = im.h;
+    if (w > tw){ const k = tw / w; w *= k; h *= k; }
+    ensure(h + 10); y -= 4;
+    page.drawImage(im.img, { x: m + (tw - w) / 2, y: y - h, width: w, height: h });
+    y -= h + 8; fresh = false;
+  }
+  async function drawCode(text){
+    const size = 8.2, l2 = size * 1.35, f = F.m, cw = textW("M", f, size), maxc = Math.max(10, Math.floor((tw - 12) / cw));
+    const lines = [];
+    for (const raw of text.replace(/\t/g, "    ").split("\n")){ let s = T(raw); if (!s.length) lines.push(""); while (s.length){ lines.push(s.slice(0, maxc)); s = s.slice(maxc); } }
+    y -= 3;
+    for (const l of lines){
+      ensure(l2 + 2);
+      page.drawRectangle({ x: m, y: y - l2, width: tw, height: l2, color: rgb(0.95, 0.96, 0.97) });
+      page.drawText(l, { x: m + 6, y: y - l2 + size * 0.35, size, font: f, color: ink });
+      y -= l2; fresh = false;
+    }
+    y -= 6;
+  }
+  async function drawTable(rows){
+    const n = Math.max(...rows.map(r => r.length)), size = 8.4, l2 = size * 1.3, pad = 3, cw = tw / n;
+    const wrapCell = (t, f) => { const words = T(t.replace(/\$([^$]+)\$/g, "$1")).split(/\s+/).filter(Boolean); const out = []; let line = ""; for (const w of words){ const test = line ? line + " " + w : w; if (line && textW(test, f, size) > cw - 2 * pad){ out.push(line); line = w; } else line = test; } if (line) out.push(line); return out.length ? out : [""]; };
+    y -= 4;
+    rows.forEach((r, ri) => {
+      const f = ri === 0 ? F.b : F.r;
+      const cells = Array.from({ length: n }, (_, k) => wrapCell(r[k] || "", f));
+      const hgt = Math.max(...cells.map(c => c.length)) * l2 + 2 * pad;
+      ensure(hgt);
+      cells.forEach((c, k) => {
+        const x = m + k * cw;
+        page.drawRectangle({ x, y: y - hgt, width: cw, height: hgt, borderColor: rgb(0.7, 0.73, 0.77), borderWidth: 0.5, color: ri === 0 ? rgb(0.93, 0.95, 0.97) : undefined });
+        c.forEach((ln, li) => page.drawText(ln, { x: x + pad, y: y - pad - (li + 1) * l2 + size * 0.3, size, font: f, color: ink }));
+      });
+      y -= hgt; fresh = false;
+    });
+    y -= 8;
+  }
+  async function drawBlock(b){
+    if (b.type === "h"){
+      const chapter = CHAPTER_RE.test(b.text);
+      if (chapter && !fresh) newPage(curLabel);
+      else if (!fresh) { if (y - 80 < mb) newPage(curLabel); else y -= 14; }
+      if (chapter) y -= 40;
+      const size = chapter ? 16 : (b.level <= 1 ? 13.5 : 12);
+      await drawFlow(b.text, { font: F.b, size, align: chapter ? "center" : "left", lead: 1.3 });
+      y -= chapter ? 16 : 6; return;
+    }
+    if (b.type === "math") return drawMathBlock(b.text);
+    if (b.type === "code") return drawCode(b.text);
+    if (b.type === "table") return drawTable(b.rows);
+    if (b.type === "fig") { y -= 2; await drawFlow("[Figura" + (b.text ? ": " + b.text : "") + (bilingual ? " — ver original]" : "]"), { font: F.i, size: 9, color: grey, align: "center" }); y -= 4; return; }
+    if (b.type === "missing") { await drawFlow(b.text, { font: F.i, color: grey }); y -= 2; return; }
+    await drawFlow(b.text, { indent: ind }); y -= 2;
+  }
+
+  if (!bilingual){
+    newPage("");
+    let ty = H * 0.62;
+    y = ty; await drawFlow(S.meta ? S.meta.name : "Livro", { font: F.b, size: 20, align: "center", lead: 1.3 });
+    y -= 10; await drawFlow("Tradução para " + $("#tgt").selectedOptions[0].textContent, { font: F.i, size: 11, align: "center" });
+    footers.length = 0;
+    newPage("");
+    for (let k = 0; k < blocks.length; k++){
+      await drawBlock(blocks[k]);
+      if (k % 200 === 0){ onProg && onProg(k / blocks.length); await sleep(0); }
+    }
+  } else {
+    const src = await PDFDocument.load(S.pdfBuf.slice(0), { ignoreEncryption: true, updateMetadata: false });
+    const copied = await doc.copyPages(src, src.getPageIndices());
+    let next = 1; const byChunk = new Map();
+    for (const b of blocks){ if (!byChunk.has(b.ci)) byChunk.set(b.ci, []); byChunk.get(b.ci).push(b); }
+    for (let ci = 0; ci < S.chunks.length; ci++){
+      const c = S.chunks[ci];
+      while (next <= c.p2 && next <= copied.length){ doc.addPage(copied[next - 1]); next++; page = null; }
+      curLabel = `Tradução · original ${unitLbl(c.p1, c.p2)}`;
+      if (!page) newPage(curLabel);
+      for (const b of byChunk.get(ci) || []) await drawBlock(b);
+      const nextChunk = S.chunks[ci + 1];
+      if (!nextChunk || nextChunk.p2 >= next) page = null;
+      else y -= 10;
+      if (ci % 20 === 0){ onProg && onProg(ci / S.chunks.length); await sleep(0); }
+    }
+    while (next <= copied.length){ doc.addPage(copied[next - 1]); next++; }
+  }
+  footers.forEach((f, k) => {
+    const t = T(bilingual ? f.label : String(k + 1));
+    if (!t) return;
+    f.page.drawText(t, { x: (W - textW(t, F.r, 8.5)) / 2, y: 26, size: 8.5, font: F.r, color: grey });
+  });
+  return { bytes: await doc.save(), unicode };
+}
+
+/* ---------- EPUB ---------- */
+const LANG = { "português do Brasil":"pt-BR", "português europeu (norma de Portugal, não brasileira)":"pt-PT", "inglês":"en", "espanhol":"es", "francês":"fr", "italiano":"it", "alemão":"de" };
+async function buildEPUB(){
+  const blocks = bookBlocks();
+  const needMath = blocks.some(b => b.type === "math" || /\$[^$]+\$/.test(b.text || ""));
+  let mml = null;
+  if (needMath){ try { await loadMathJax(); mml = (t, d) => MathJax.tex2mml(t, { display: d }); } catch (e) { mml = null; } }
+  const mathX = (t, d) => { if (!mml) return `<code>${escX(t)}</code>`; try { return mml(t, d).replace(/^<math/, '<math xmlns="http://www.w3.org/1998/Math/MathML"').replace(/xmlns="http:\/\/www\.w3\.org\/1998\/Math\/MathML"(\s+xmlns="http:\/\/www\.w3\.org\/1998\/Math\/MathML")+/, 'xmlns="http://www.w3.org/1998/Math/MathML"'); } catch (e) { return `<code>${escX(t)}</code>`; } };
+  const inline = t => { let out = "", last = 0, mm; const re = /\$([^$\n]+?)\$/g; while ((mm = re.exec(t))){ out += escX(t.slice(last, mm.index)) + mathX(mm[1], false); last = re.lastIndex; } return out + escX(t.slice(last)); };
+  const files = []; let cur = null, hid = 0; const toc = [];
+  const start = title => { cur = { id: "c" + (files.length + 1), title, body: [], math: false }; files.push(cur); };
+  for (const b of blocks){
+    if (b.type === "h"){
+      const chapter = CHAPTER_RE.test(b.text) || b.level === 1;
+      if (!cur || (chapter && cur.body.length) || cur.body.join("").length > 80000) start(b.text);
+      const id = "h" + (++hid); toc.push({ file: cur.id, id, text: b.text, sub: !chapter });
+      cur.body.push(`<h${chapter ? 1 : 2} id="${id}">${inline(b.text)}</h${chapter ? 1 : 2}>`);
+      if (/\$/.test(b.text)) cur.math = true; continue;
+    }
+    if (!cur) start(S.meta ? S.meta.name : "Início");
+    if (b.type === "p"){ cur.body.push(`<p>${inline(b.text)}</p>`); if (/\$[^$]+\$/.test(b.text)) cur.math = true; }
+    else if (b.type === "math"){ cur.body.push(`<div class="eq">${mathX(b.text, true)}</div>`); cur.math = true; }
+    else if (b.type === "code") cur.body.push(`<pre><code>${escX(b.text)}</code></pre>`);
+    else if (b.type === "table") cur.body.push(`<table>${b.rows.map((r, ri) => `<tr>${r.map(c => ri === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`);
+    else if (b.type === "fig") cur.body.push(`<p class="fig">[Figura${b.text ? ": " + escX(b.text) : ""}]</p>`);
+    else if (b.type === "missing") cur.body.push(`<p class="miss">${escX(b.text)}</p>`);
+  }
+  if (!files.length) start("Livro");
+  const lang = LANG[$("#tgt").value] || "pt";
+  const title = (S.meta ? S.meta.name : "Livro") + " (tradução)";
+  const xhtml = (t, body) => `<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="${lang}" lang="${lang}"><head><meta charset="utf-8"/><title>${escX(t)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body>${body}</body></html>`;
+  const zip = new JSZip();
+  zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
+  zip.file("META-INF/container.xml", `<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
+  zip.file("OEBPS/style.css", `body{font-family:serif;line-height:1.5;margin:0 4%}h1{text-align:center;margin:2em 0 1em;page-break-before:always}h2{margin:1.4em 0 .5em}p{text-indent:1.2em;margin:0 0 .3em;text-align:justify}.eq{text-align:center;margin:.8em 0}pre{font-size:.82em;background:#f3f4f6;padding:.6em;white-space:pre-wrap}table{border-collapse:collapse;margin:.8em auto;font-size:.9em}td,th{border:1px solid #999;padding:.2em .4em}th{background:#eef}.fig,.miss{text-align:center;font-style:italic;color:#666;text-indent:0}`);
+  files.forEach(f => zip.file(`OEBPS/${f.id}.xhtml`, xhtml(f.title, f.body.join("\n"))));
+  const navList = toc.length ? toc.map(t => `<li><a href="${t.file}.xhtml#${t.id}">${escX(t.text.replace(/\$([^$]+)\$/g, "$1"))}</a></li>`).join("") : files.map(f => `<li><a href="${f.id}.xhtml">${escX(f.title)}</a></li>`).join("");
+  zip.file("OEBPS/nav.xhtml", xhtml("Índice", `<nav epub:type="toc" id="toc"><h1>Índice</h1><ol>${navList}</ol></nav>`));
+  const uid = "urn:uuid:" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+  const opf = `<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="${lang}"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">${uid}</dc:identifier><dc:title>${escX(title)}</dc:title><dc:language>${lang}</dc:language><meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, "Z")}</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="style.css" media-type="text/css"/>${files.map(f => `<item id="${f.id}" href="${f.id}.xhtml" media-type="application/xhtml+xml"${f.math && mml ? ' properties="mathml"' : ""}/>`).join("")}</manifest><spine>${files.map(f => `<itemref idref="${f.id}"/>`).join("")}</spine></package>`;
+  zip.file("OEBPS/content.opf", opf);
+  return await zip.generateAsync({ type: "blob", mimeType: "application/epub+zip", compression: "DEFLATE" });
+}
+
+/* ---------- descarregar ---------- */
+async function saveFile(filename, data){
+  if (!downloads){ msg("#s4Msg", "warn", "Os downloads não estão disponíveis aqui. Usa Copiar tudo."); return; }
+  try { await downloads.save({ filename, data }); msg("#s4Msg", "ok", "Ficheiro pronto: " + filename); }
+  catch (e) {
+    if (e && e.code === "declined") msg("#s4Msg", "info", "Download cancelado.");
+    else if (e && e.code === "rate_limited") msg("#s4Msg", "warn", "Já há um pedido de download aberto. Responde a esse primeiro.");
+    else msg("#s4Msg", "bad", "Não consegui descarregar o ficheiro. " + ((e && e.message) || ""));
+  }
+}
+async function exportPdf(bilingual){
+  const b = bilingual ? $("#btnBi") : $("#btnPdf"); const label = b.textContent;
+  b.disabled = true; b.textContent = "A gerar…";
+  try {
+    const r = await buildPDF(bilingual, p => { b.textContent = `A gerar… ${Math.round(p * 100)}%`; });
+    if (!r.unicode) msg("#s4Msg", "warn", "Não consegui carregar a fonte completa; letras como Ω ou α podem aparecer como ?.");
+    await saveFile((S.meta ? S.meta.name : "livro") + (bilingual ? " (bilingue).pdf" : " (tradução).pdf"), new Blob([r.bytes], { type: "application/pdf" }));
+  } catch (e) { msg("#s4Msg", "bad", "Falhou a criação do PDF: " + ((e && e.message) || e)); }
+  b.textContent = label; updateButtons();
+}
+$("#btnPdf").onclick = () => exportPdf(false);
+$("#btnBi").onclick = () => exportPdf(true);
+$("#btnEpub").onclick = async () => {
+  const b = $("#btnEpub"); b.disabled = true; b.textContent = "A gerar…";
+  try { await saveFile((S.meta ? S.meta.name : "livro") + " (tradução).epub", await buildEPUB()); }
+  catch (e) { msg("#s4Msg", "bad", "Falhou a criação do EPUB: " + ((e && e.message) || e)); }
+  b.textContent = "EPUB"; updateButtons();
+};
+$("#btnTxt").onclick = () => saveFile((S.meta ? S.meta.name : "livro") + " (tradução).txt", plainText());
+$("#btnCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(plainText()); msg("#s4Msg", "ok", "Tradução copiada."); }
+  catch (e) { msg("#s4Msg", "warn", "O browser não deixou copiar. Seleciona o texto nas caixas e copia à mão."); }
+};
+
+syncKind(); updatePipeline(); renderBooks();
+</script>
+</body>
+</html>
