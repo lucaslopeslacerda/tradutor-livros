@@ -157,6 +157,7 @@ button.small,.btnlike.small{padding:4px 10px;font-size:.82rem}
 body:not(.is-tech) .tech{display:none !important}
 body:not(.is-pdf) .pdf-only{display:none !important}
 body:not(.is-gem) .gem{display:none !important}
+body:not(.is-chrome) .chrome-only{display:none !important}
 .keyrow{display:flex;gap:8px;align-items:center}
 .keyrow input{flex:1}
 @media (max-width:720px){
@@ -192,8 +193,16 @@ body:not(.is-gem) .gem{display:none !important}
     <div class="grid2">
       <label class="f" for="engine">Motor
         <select id="engine">
+          <option value="chrome">Tradutor do Chrome (nativo: rápido, grátis, sem limites)</option>
           <option value="claude">Claude (dentro do Claude, usa o teu plano)</option>
           <option value="gemini">Google Gemini (chave grátis do Google AI Studio)</option>
+        </select>
+      </label>
+      <label class="f chrome-only" for="visEngine">Páginas com fórmulas, tabelas ou digitalizadas <small>O tradutor do Chrome não lê imagens. Estas páginas podem ir para um modelo que lê.</small>
+        <select id="visEngine">
+          <option value="gemini">Google Gemini (lê a imagem da página)</option>
+          <option value="claude">Claude (lê a imagem da página; só dentro do Claude)</option>
+          <option value="chrome">Também o Chrome, só com o texto extraído (fórmulas podem sair baralhadas)</option>
         </select>
       </label>
       <label class="f gem" for="gemModel">Modelo do Gemini <small>Os modelos Flash são os que o plano grátis deixa usar mais</small>
@@ -206,6 +215,10 @@ body:not(.is-gem) .gem{display:none !important}
       </label>
       <label class="chk" for="gemRemember"><input type="checkbox" id="gemRemember" checked><span>Lembrar a chave neste browser</span></label>
       <p class="note">No plano grátis, o Google pode usar o texto enviado para melhorar os seus produtos. Para livros publicados que estás a estudar não costuma importar; não uses com documentos confidenciais. A quota diária renova por volta das 8h em Portugal; quando acaba, a ferramenta espera e continua sozinha.</p>
+    </div>
+    <div class="chrome-only" style="display:grid;gap:8px">
+      <div class="btns"><button id="btnNative">Preparar o tradutor do Chrome</button><span class="note" id="nativeNote">Na primeira vez, o Chrome descarrega o pacote do idioma (uma vez só). Depois traduz no teu computador, sem internet.</span></div>
+      <p class="note">O tradutor do Chrome é um tradutor clássico: rápido e consistente, mas mais literal do que o Claude ou o Gemini. Os termos do glossário são protegidos antes de traduzir, por isso "flip-flop" continua "flip-flop". Só existe no Chrome para computador (versão 138 ou mais recente). Não distingue português de Portugal e do Brasil.</p>
     </div>
     <div id="s0Msg" class="msg"></div>
   </section>
@@ -439,8 +452,10 @@ let sample = null, downloads = null;
   initEngine();
   updateButtons();
 })();
-async function imagesAllowed(){
-  if (engine() === "gemini") return true;
+async function imagesAllowed(eng){
+  eng = eng || llmEngine();
+  if (eng === "gemini") return true;
+  if (eng !== "claude") return false;
   if (S.imgOK !== null) return S.imgOK;
   try { const l = sample && sample.limits ? await sample.limits() : null; S.imgOK = !!(l && l.images); } catch (e) { S.imgOK = false; }
   return S.imgOK;
@@ -451,27 +466,47 @@ const LS = { get(k){ try { return localStorage.getItem(k); } catch (e) { return 
 const insideClaude = () => typeof claude !== "undefined" && !!claude.use;
 const engine = () => $("#engine").value;
 const GEM = { key:"", model:"", models:[] };
-function engineReady(){ return engine() === "claude" ? !!sample : !!(GEM.key && GEM.model); }
+const hasNative = () => typeof self !== "undefined" && "Translator" in self;
+const visEngine = () => $("#visEngine").value;
+/* motor "inteligente" (lê prompts e imagens) usado para glossário e páginas com imagem */
+function llmEngine(){ const e = engine(); return e === "chrome" ? (visEngine() === "chrome" ? null : visEngine()) : e; }
+function llmReady(eng){ eng = eng === undefined ? llmEngine() : eng; return eng === "claude" ? !!sample : eng === "gemini" ? !!(GEM.key && GEM.model) : false; }
+function engineReady(){ const e = engine(); return e === "chrome" ? hasNative() : llmReady(e); }
+/* quem traduz cada bloco */
+function routeOf(c){
+  const e = engine();
+  if (e !== "chrome") return e;
+  if (usesVision(c)){ const v = visEngine(); if (v !== "chrome" && llmReady(v)) return v; }
+  return "chrome";
+}
 function initEngine(){
   const saved = LS.get("tl-engine");
-  $("#engine").value = saved === "gemini" || saved === "claude" ? saved : (sample ? "claude" : "gemini");
+  $("#engine").value = ["gemini","claude","chrome"].includes(saved) ? saved : (sample ? "claude" : (hasNative() ? "chrome" : "gemini"));
+  const sv = LS.get("tl-vis-engine"); $("#visEngine").value = ["gemini","claude","chrome"].includes(sv) ? sv : (sample ? "claude" : "gemini");
   const k = LS.get("tl-gem-key"); if (k){ $("#gemKey").value = k; GEM.key = k; }
   const m = LS.get("tl-gem-model"); if (m){ GEM.model = m; $("#gemModel").innerHTML = `<option value="${escX(m)}">${esc(m)}</option>`; }
   syncEngine();
-  if (engine() === "gemini" && GEM.key) connectGemini(true);
+  if (llmEngine() === "gemini" && GEM.key) connectGemini(true);
 }
 function syncEngine(){
-  const g = engine() === "gemini";
+  const ch = engine() === "chrome";
+  const g = engine() === "gemini" || (ch && visEngine() === "gemini");
   const pv = LS.get("tl-parallel-" + engine());
-  $("#parallel").value = pv || (g ? "3" : "1");
+  $("#parallel").value = pv || (engine() === "claude" ? "1" : "3");
   document.body.classList.toggle("is-gem", g);
+  document.body.classList.toggle("is-chrome", ch);
   const cap = $("#capMsg");
-  if (!g && !sample){ cap.textContent = S.capsResolved ? "O Claude só traduz quando esta página está aberta dentro do Claude. Aqui, escolhe o motor Google Gemini na etapa 0." : ""; cap.classList.toggle("hidden", !S.capsResolved); }
+  if (ch && !hasNative()){ cap.textContent = "Este browser não tem o tradutor nativo. Ele só existe no Chrome para computador, versão 138 ou mais recente" + (insideClaude() ? ", e pode estar bloqueado dentro do Claude. Usa a versão do GitHub no Chrome." : ". Abre esta página no Chrome ou escolhe outro motor."); cap.classList.remove("hidden"); }
+  else if (ch && visEngine() === "claude" && !sample){ cap.textContent = "O Claude só lê as páginas com imagem quando esta página está aberta dentro do Claude. Aqui, escolhe o Gemini para essas páginas."; cap.classList.remove("hidden"); }
+  else if (ch && visEngine() === "gemini" && insideClaude()){ cap.textContent = "Dentro do Claude a página não pode contactar o Gemini. Para as páginas com imagem, escolhe o Claude."; cap.classList.remove("hidden"); }
+  else if (ch) cap.classList.add("hidden");
+  else if (!g && !sample){ cap.textContent = S.capsResolved ? "O Claude só traduz quando esta página está aberta dentro do Claude. Aqui, escolhe o motor Google Gemini na etapa 0." : ""; cap.classList.toggle("hidden", !S.capsResolved); }
   else if (g && insideClaude()){ cap.textContent = "Dentro do Claude a página não pode contactar o Gemini. Para usar o Gemini, abre a versão do GitHub (lucaslopeslacerda.github.io/tradutor-livros/app/)."; cap.classList.remove("hidden"); }
   else cap.classList.add("hidden");
   updateButtons();
 }
-$("#engine").addEventListener("change", () => { LS.set("tl-engine", engine()); syncEngine(); if (engine() === "gemini" && GEM.key && !GEM.models.length) connectGemini(true); });
+$("#engine").addEventListener("change", () => { LS.set("tl-engine", engine()); syncEngine(); if (llmEngine() === "gemini" && GEM.key && !GEM.models.length) connectGemini(true); });
+$("#visEngine").addEventListener("change", () => { LS.set("tl-vis-engine", visEngine()); syncEngine(); if (llmEngine() === "gemini" && GEM.key && !GEM.models.length) connectGemini(true); });
 $("#parallel").addEventListener("change", () => LS.set("tl-parallel-" + engine(), $("#parallel").value));
 $("#gemModel").addEventListener("change", () => { GEM.model = $("#gemModel").value; LS.set("tl-gem-model", GEM.model); updateButtons(); });
 $("#gemRemember").addEventListener("change", () => { if (!$("#gemRemember").checked) LS.set("tl-gem-key", null); else if (GEM.key) LS.set("tl-gem-key", GEM.key); });
@@ -577,10 +612,103 @@ async function gemini(prompt, { images, signal, onText } = {}){
   }
   return { text, truncated: finish === "MAX_TOKENS" };
 }
+
+/* ---------- tradutor nativo do Chrome (Translator API) ---------- */
+const NAT = { tr: null, key: "" };
+const LANG_CODES = { "inglês":"en", "ingles":"en", "english":"en", "espanhol":"es", "francês":"fr", "frances":"fr", "italiano":"it", "alemão":"de", "alemao":"de", "japonês":"ja", "japones":"ja", "russo":"ru", "chinês":"zh", "chines":"zh", "coreano":"ko", "neerlandês":"nl", "holandês":"nl", "polaco":"pl", "polonês":"pl", "sueco":"sv", "turco":"tr", "português":"pt", "portugues":"pt" };
+function tgtCode(){ const v = $("#tgt").value; return /português|portugues/.test(v) ? "pt" : (LANG_CODES[v] || "pt"); }
+async function srcCode(){
+  const v = $("#src").value.trim().toLowerCase();
+  if (LANG_CODES[v]) return LANG_CODES[v];
+  if (/^[a-z]{2}(-[a-z]{2})?$/.test(v)) return v;
+  if (S.detected) return S.detected;
+  try {
+    if ("LanguageDetector" in self){
+      const d = await LanguageDetector.create();
+      const txt = S.chunks.slice(0, 4).map(c => c.src).join("\n").slice(0, 4000);
+      const r = await d.detect(txt);
+      if (r && r[0] && r[0].detectedLanguage && r[0].detectedLanguage !== "und"){ S.detected = r[0].detectedLanguage.split("-")[0]; return S.detected; }
+    }
+  } catch (e) {}
+  return "en";
+}
+function natErr(m){ const e = new Error(m); e.code = "native"; return e; }
+async function prepareNative(){
+  if (!hasNative()) throw natErr("Este browser não tem o tradutor nativo (só existe no Chrome para computador, versão 138 ou mais recente).");
+  const tgt = tgtCode();
+  const src = await srcCode();
+  if (src === tgt) throw natErr("O idioma original e o de destino são o mesmo.");
+  const key = src + ">" + tgt;
+  if (NAT.tr && NAT.key === key) return NAT.tr;
+  const opts = { sourceLanguage: src, targetLanguage: tgt };
+  const av = await Translator.availability(opts);
+  if (av === "unavailable") throw natErr(`O Chrome não tem tradução de "${src}" para "${tgt}".`);
+  try {
+    NAT.tr = await Translator.create({ ...opts, monitor(m){ m.addEventListener("downloadprogress", ev => { msg("#s0Msg", "info", `A descarregar o pacote de idioma do Chrome… ${Math.round((ev.loaded || 0) * 100)}%`); }); } });
+  } catch (e) {
+    if (e && e.name === "NotAllowedError") throw natErr("O Chrome precisa que carregues num botão para descarregar o pacote de idioma. Carrega em Preparar o tradutor do Chrome, na etapa 0.");
+    throw natErr("Não consegui preparar o tradutor do Chrome: " + ((e && e.message) || e));
+  }
+  NAT.key = key;
+  return NAT.tr;
+}
+$("#btnNative").onclick = async () => {
+  const b = $("#btnNative"); b.disabled = true; b.textContent = "A preparar…";
+  try { await prepareNative(); msg("#s0Msg", "ok", `Tradutor do Chrome pronto (${NAT.key.replace(">", " → ")}).`); }
+  catch (e) { msg("#s0Msg", "bad", (e && e.message) || String(e)); }
+  b.disabled = false; b.textContent = "Preparar o tradutor do Chrome";
+};
+const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/* protege os termos do glossário com marcadores antes de traduzir e repõe a tradução escolhida depois */
+async function protectedTranslate(tr, text, signal){
+  const gl = parseGloss().filter(g => g.o.length >= 2).sort((a, b) => b.o.length - a.o.length);
+  const map = []; let src = text;
+  for (const g of gl){
+    const re = new RegExp("(?<![\\p{L}\\p{N}])" + escRe(g.o) + "(?![\\p{L}\\p{N}])", "giu");
+    if (re.test(src)){ const n = map.length; map.push(g.t.replace(/\s*\([^)]*\)\s*$/, m => m)); src = src.replace(re, `[[${n}]]`); }
+  }
+  const opt = signal ? { signal } : undefined;
+  if (!map.length) return await tr.translate(text, opt);
+  const out = await tr.translate(src, opt);
+  const found = new Set(); const res = out.replace(/\[\[\s*(\d+)\s*\]\]/g, (m, n) => { found.add(+n); return map[+n] ?? m; });
+  if (found.size === map.length) return res;
+  return await tr.translate(text, opt); // algum marcador perdeu-se: traduz sem proteção
+}
+async function nativeTranslateChunk(c, signal, a, onText){
+  const tr = await prepareNative();
+  const parts = c.src.split(/\n\n+/);
+  const out = [];
+  for (const raw of parts){
+    if (signal && signal.aborted){ const e = new Error("pausa"); e.name = "AbortError"; throw e; }
+    const p = raw.trim(); if (!p) continue;
+    if (/^```/.test(p)){ out.push(p); continue; }
+    if (/^\|.*\|/m.test(p) && p.split("\n").every(l => /^\|.*\|\s*$/.test(l.trim()))){
+      const rows = [];
+      for (const l of p.split("\n")){
+        if (/^\|?\s*:?-{2,}/.test(l.trim())){ rows.push(l); continue; }
+        const cells = l.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split("|");
+        const tc = [];
+        for (const cell of cells){ const t = cell.trim(); tc.push(t && /\p{L}{2,}/u.test(t) ? await protectedTranslate(tr, t, signal) : t); }
+        rows.push("| " + tc.join(" | ") + " |");
+      }
+      out.push(rows.join("\n")); continue;
+    }
+    const isH = /^#{1,6}\s+/.test(p) || (p.length < 90 && !/[.:;,!?]$/.test(p) && (/^(chapter|part|section|appendix|cap[ií]tulo|parte|secção|seção)\b/i.test(p) || /^\d+(\.\d+)*\.?\s+\p{Lu}/u.test(p)));
+    const body = isH ? p.replace(/^#{1,6}\s+/, "") : p;
+    const pieces = body.length > 1800 ? splitLong(body, 1500) : [body];
+    const tp = [];
+    for (const piece of pieces) tp.push(await protectedTranslate(tr, piece, signal));
+    out.push((isH ? "# " : "") + tp.join(" "));
+    a.got = out.join("\n\n").length; onText && onText(out.join("\n\n"));
+  }
+  return out.join("\n\n");
+}
+
 /* pedido ao motor escolhido */
-async function llm(prompt, opts){
+async function llm(prompt, opts, eng){
   opts = opts || {};
-  if (engine() === "gemini") return gemini(prompt, opts);
+  eng = eng || llmEngine();
+  if (eng === "gemini") return gemini(prompt, opts);
   const o = { modelTier: "default" };
   if (opts.signal) o.signal = opts.signal;
   if (opts.onText) o.onText = opts.onText;
@@ -1107,7 +1235,7 @@ function parseJSON(t){
   return JSON.parse(t.slice(a, b + 1));
 }
 $("#btnGloss").onclick = async () => {
-  if (!engineReady() || !S.chunks.length || S.running) return;
+  if (!llmReady() || !S.chunks.length || S.running) return;
   const btn = $("#btnGloss"); btn.disabled = true; btn.textContent = "A analisar o livro…";
   msg("#s2Msg", "info", "A procurar nomes e termos que se repetem no livro inteiro e a pedir as traduções ao Claude…");
   try {
@@ -1142,7 +1270,7 @@ ${bookSamples()}
 </amostras>`;
     const g0 = Date.now();
     const gt = setInterval(() => { const el = Math.round((Date.now() - g0) / 1000); msg("#s2Msg", "info", `A procurar nomes e termos no livro inteiro e a pedir as traduções… ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}${el > 30 && engine() === "claude" && !S.everGot ? ". Se o Claude mostrou um pedido de permissão para esta página, aceita-o." : ""}`); }, 1000);
-    let r; try { r = await llm(prompt); } finally { clearInterval(gt); }
+    let r; try { r = await llm(prompt, {}, llmEngine()); } finally { clearInterval(gt); }
     S.everGot = true;
     const j = parseJSON(r.text);
     const added = addTerms((j.termos || []).filter(t => t && t.original).map(t => `${String(t.original).trim()} = ${String(t.traducao || t.original).replace(/#/g, "").trim()}${t.nota ? "  # " + String(t.nota).replace(/\s+/g, " ").trim() : ""}`));
@@ -1291,12 +1419,12 @@ function startTicker(){
     for (const [c, a] of S.active){
       const i = S.chunks.indexOf(c); if (i < 0) continue;
       const el = Math.round((now - a.t0) / 1000);
-      parts.push(`bloco ${fmt(i + 1)}${a.vision ? " (imagem)" : ""} ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}${a.got ? ` · ${fmt(a.got)} car.` : ""}`);
+      parts.push(`bloco ${fmt(i + 1)}${a.vision ? " (imagem" + (a.route === "gemini" ? ", Gemini" : a.route === "claude" ? ", Claude" : "") + ")" : ""} ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}${a.got ? ` · ${fmt(a.got)} car.` : ""}`);
       if (!a.got && el > 15) anyNoResp = true;
     }
     const title = S.active.size > 1 ? `A traduzir ${S.active.size} blocos em simultâneo` : "A traduzir";
     let sub = parts.join("  |  ");
-    if (anyNoResp && engine() === "claude" && !S.everGot) sub += " · Se o Claude mostrou um pedido de permissão para esta página, aceita-o.";
+    if (anyNoResp && llmEngine() === "claude" && !S.everGot) sub += " · Se o Claude mostrou um pedido de permissão para esta página, aceita-o.";
     if (S.sessionDone) sub += ` · ${fmt(S.sessionDone)} feitos nesta sessão`;
     setState("run", title, sub);
   }, 1000);
@@ -1305,9 +1433,10 @@ function stopTicker(){ clearInterval(stateTicker); stateTicker = null; }
 
 async function translateOne(c, signal){
   const prevStatus = c.status, prevErr = c.err;
-  let vision = usesVision(c);
+  const route = routeOf(c);
+  let vision = usesVision(c) && route !== "chrome";
   let images = null;
-  if (vision && !(await imagesAllowed())) vision = false; // sem imagens nesta sessão: usa o texto extraído
+  if (vision && !(await imagesAllowed(route))) vision = false; // sem imagens nesta sessão: usa o texto extraído
   if (vision){
     if (!S.pdfDoc) { const e = new Error("Esta página precisa do PDF original. Carrega o mesmo ficheiro outra vez."); e.code = "need_pdf"; throw e; }
     images = [];
@@ -1318,7 +1447,7 @@ async function translateOne(c, signal){
   c.status = "working"; c.err = ""; renderRow(idx()); updateProgress();
   const live = $("#live");
   const t0 = Date.now();
-  const a = { t0, got: 0, vision };
+  const a = { t0, got: 0, vision, route };
   S.active.set(c, a);
   let lastText = t0, timedOut = false;
   const local = new AbortController();
@@ -1334,7 +1463,9 @@ async function translateOne(c, signal){
     } };
     if (images) opts.images = images;
     const i0 = idx();
-    const r = await llm(vision ? buildVisionPrompt(i0) : buildPrompt(i0), opts);
+    const r = route === "chrome"
+      ? { text: await nativeTranslateChunk(c, local.signal, a, t => opts.onText({ text: t })), truncated: false }
+      : await llm(vision ? buildVisionPrompt(i0) : buildPrompt(i0), opts, route);
     let text = r.text || "";
     const k = text.lastIndexOf(TERMS_MARK);
     let newTerms = 0;
@@ -1345,7 +1476,7 @@ async function translateOne(c, signal){
     else c.status = "done";
     const dt = Date.now() - t0;
     S.times.push(dt); if (S.times.length > 12) S.times.shift(); S.everGot = true;
-    addLog(`bloco ${idx() + 1}${vision ? " (imagem)" : ""}: ${c.status === "done" ? "traduzido" : c.status} em ${secs(dt)}`);
+    addLog(`bloco ${idx() + 1}${vision ? " (imagem)" : ""} [${route === "chrome" ? "Chrome" : route === "gemini" ? "Gemini" : "Claude"}]: ${c.status === "done" ? "traduzido" : c.status} em ${secs(dt)}`);
     if (newTerms) S.newTermsSession = (S.newTermsSession || 0) + newTerms;
     return c.status;
   } catch (e) {
@@ -1406,11 +1537,11 @@ function describeError(e, where, prefix){
   else msg(where, "bad", prefix + " " + m);
 }
 function nextPending(mode){
-  return S.chunks.findIndex(c => c.status === "pending" && !c.claimed && (!usesVision(c) || S.pdfDoc || S.imgOK === false) && (mode !== "sampleVis" || usesVision(c)));
+  return S.chunks.findIndex(c => c.status === "pending" && !c.claimed && (!usesVision(c) || routeOf(c) === "chrome" || S.pdfDoc || S.imgOK === false) && (mode !== "sampleVis" || usesVision(c)));
 }
 const GEM_WAITS = [20, 60, 180, 600, 1800]; // segundos, quando o Gemini não diz quanto esperar
-function rateWait(e){
-  if (engine() === "gemini"){
+function rateWait(e, route){
+  if ((route || engine()) === "gemini"){
     if (e.daily) return { ms: 30 * 60000, why: "A quota diária grátis do Gemini acabou; renova por volta das 8h em Portugal. O progresso está guardado." };
     if (e.retryMs && e.retryMs < 10 * 60000) return { ms: e.retryMs, why: "O Gemini pediu uma pausa curta (limite de pedidos por minuto)." };
     const sec = GEM_WAITS[Math.min(S.waitLevel, GEM_WAITS.length - 1)];
@@ -1431,7 +1562,11 @@ const concurrency = () => Math.max(1, +$("#parallel").value || 1);
 
 async function runQueue(mode){
   if (S.running || !engineReady()) return;
-  if (S.chunks.some(usesVision)) await imagesAllowed();
+  if (engine() === "chrome"){
+    try { await prepareNative(); }
+    catch (e) { msg("#s3Msg", "bad", e.message); return; }
+  }
+  if (S.chunks.some(usesVision) && llmEngine()) await imagesAllowed();
   if (nextPending(mode) < 0){
     const visLeft = S.chunks.filter(c => c.status === "pending" && usesVision(c)).length;
     msg("#s3Msg", visLeft ? "warn" : "ok", visLeft ? (S.pdfDoc ? "As páginas com imagem não podem ser enviadas nesta sessão." : `Faltam ${fmt(visLeft)} páginas com imagem: carrega o mesmo PDF na etapa 1 para as traduzir.`) : "Não há blocos por traduzir. Revê os que têm problemas na etapa 4.");
@@ -1447,7 +1582,8 @@ async function runQueue(mode){
   msg("#s3Msg", "", ""); updateButtons(); updatePipeline(); wakeOn(); startTicker();
   const limit = mode === "all" ? (+$("#batch").value || Infinity) : 1;
   const workers = mode === "all" ? concurrency() : 1;
-  addLog(`início: ${workers} pedido(s) em simultâneo, motor ${engine() === "gemini" ? "Gemini (" + GEM.model + ")" : "Claude"}`);
+  const en = { chrome: "Chrome nativo", gemini: "Gemini (" + GEM.model + ")", claude: "Claude" };
+  addLog(`início: ${workers} pedido(s) em simultâneo, motor ${en[engine()]}${engine() === "chrome" ? ", páginas com imagem: " + (llmReady() ? en[llmEngine()] : "Chrome (texto)") : ""}`);
   let inflight = 0, batchHit = false;
   const worker = async () => {
     for (;;){
@@ -1469,11 +1605,12 @@ async function runQueue(mode){
         if (isAbort(e) || S.stopReq) return;
         if (e && e.code === "not_granted"){ S.fatal = "denied"; S.ctrl.abort(); return; }
         if (e && e.code === "bad_key"){ S.fatal = "badkey"; S.lastErr = e.message; S.ctrl.abort(); return; }
+        if (e && e.code === "native"){ S.fatal = "native"; S.lastErr = e.message; S.ctrl.abort(); return; }
         if (e && (e.code === "need_pdf" || e.code === "no_images")){ S.imgOK = e.code === "no_images" ? false : S.imgOK; msg("#s3Msg", "warn", e.message + " Continuo com os blocos de texto."); continue; }
         if (e && e.code === "refused"){ c.status = "error"; c.err = e.message; addLog(`bloco ${S.chunks.indexOf(c) + 1}: recusado`); renderRow(S.chunks.indexOf(c)); saveChunk(S.chunks.indexOf(c)); continue; }
         if (e && e.code === "rate_limited"){
           if (!$("#autoWait").checked){ S.fatal = "limit"; S.ctrl.abort(); return; }
-          const w = rateWait(e);
+          const w = rateWait(e, routeOf(c));
           const go = await sharedPause(w.ms, "À espera de mais limite", w.why);
           if (!go || S.stopReq) return;
           continue;
@@ -1502,6 +1639,7 @@ async function runQueue(mode){
   const probs = S.chunks.filter(c => c.status === "error" || c.status === "cut").length;
   const terms = S.newTermsSession ? ` Entraram ${S.newTermsSession} termos novos no glossário.` : "";
   if (reason === "badkey") setState("error", "Chave do Gemini recusada", (S.lastErr || "") + " Confirma a chave na etapa 0.");
+  else if (reason === "native") setState("error", "Tradutor do Chrome indisponível", S.lastErr || "");
   else if (reason === "denied") setState("error", "Sem autorização", "A página não pode usar o Claude. Aceita o pedido de permissão e tenta de novo.");
   else if (reason === "limit") setState("wait", "Limite atingido", "O limite acabou por agora. O progresso está guardado: carrega em Continuar mais tarde.");
   else if (reason === "stop") setState("idle", "Em pausa", `${fmt(S.sessionDone)} blocos feitos nesta sessão. Carrega em Continuar quando quiseres.${terms}`);
@@ -1524,6 +1662,7 @@ async function retranslate(i, withVision){
   if (withVision) c.vis = true;
   S.running = true; S.stopReq = false; S.ctrl = new AbortController(); updateButtons(); startTicker();
   try {
+    if (routeOf(c) === "chrome") await prepareNative();
     const res = await translateOne(c, S.ctrl.signal);
     if (res === "cut" && splitInPlace(c)) msg("#s4Msg", "info", "O bloco era grande demais e foi dividido em dois. Traduz os novos blocos com Traduzir este ou Continuar.");
     else msg("#s4Msg", "", "");
@@ -1657,7 +1796,8 @@ function updateButtons(){
   const anyDone = S.chunks.some(c => c.status === "done");
   const anyPending = S.chunks.some(c => c.status === "pending");
   const anyVisPending = S.chunks.some(c => c.status === "pending" && usesVision(c));
-  $("#btnGloss").disabled = !can;
+  $("#btnGloss").disabled = !has || S.running || !llmReady();
+  if (has && !llmReady() && engine() === "chrome") $("#glossNote").textContent = "O glossário automático precisa do Gemini ou do Claude (escolhe-o para as páginas com imagem, na etapa 0). Também o podes escrever à mão.";
   $("#btnSample").disabled = !can || !anyPending;
   $("#btnSampleVis").disabled = !can || !anyVisPending || !S.pdfDoc;
   $("#btnAll").disabled = !can || !anyPending;
@@ -1673,7 +1813,7 @@ function updateButtons(){
   document.querySelectorAll('button[data-act="re"],button[data-act="vis"]').forEach(b => b.disabled = S.running || !engineReady());
   const dl = !!downloads || !insideClaude();
   ["#btnPdf","#btnBi","#btnEpub","#btnTxt","#btnBackup"].forEach(id => { if (!dl) $(id).disabled = true; });
-  $("#engine").disabled = S.running;
+  $("#engine").disabled = $("#visEngine").disabled = S.running;
   document.querySelectorAll('button[data-act="view"]').forEach(b => b.disabled = !S.pdfDoc);
 }
 function updatePipeline(){

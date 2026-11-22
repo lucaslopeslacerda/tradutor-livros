@@ -8,7 +8,7 @@ Tradutor de livros PDF e EPUB que traduz com o Google Gemini (chave grátis) ou 
 
 ## O que faz
 
-- **Dois motores:** Google Gemini (chave grátis do Google AI Studio, funciona no GitHub Pages) ou Claude (dentro do artifact, usa o plano Claude).
+- **Três motores:** tradutor nativo do Chrome (Translator API: rápido, grátis, sem limites) com Gemini ou Claude só para as páginas com fórmulas; só Gemini (chave grátis do Google AI Studio); ou Claude (dentro do artifact).
 - **Livros grandes:** traduz bloco a bloco (cerca de 3 páginas por bloco) e guarda cada bloco no browser. Quando o limite ou a quota diária acaba, fica em espera e retoma sozinho.
 - **Glossário vivo:** procura no livro inteiro os nomes e termos que se repetem e mantém-nos iguais do início ao fim. Os termos novos são acrescentados durante a tradução.
 - **Modo técnico:** segue a convenção dos manuais da área (flip-flop fica flip-flop, op-amp passa a amplificador operacional (AmpOp)) e não mexe em código, unidades, pinos nem referências de componentes.
@@ -27,6 +27,7 @@ assets/           capturas usadas na página
 
 ## Motores de tradução
 
+- **Chrome nativo:** usa a [Translator API](https://developer.chrome.com/docs/ai/translator-api) do Chrome para computador (138+). Traduz parágrafo a parágrafo no próprio computador. Os termos do glossário são trocados por marcadores antes de traduzir e repostos depois; se um marcador se perder, o parágrafo é traduzido sem proteção. As páginas com imagem vão para o Gemini ou o Claude.
 - **Gemini:** a página chama a API do Gemini diretamente do browser (`streamGenerateContent`), com a chave guardada só no `localStorage` de quem a usa. Escolhe automaticamente um modelo Flash da lista que a chave tem disponível. Respeita os limites por minuto (`RetryInfo`) e por dia (renova à meia-noite do Pacífico).
 - **Claude:** dentro de um artifact, usa a capacidade `sample` (`claude.use("sample")`). Dentro do Claude a página não pode contactar o Gemini, por causa da política de segurança dos artifacts.
 

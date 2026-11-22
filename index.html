@@ -105,13 +105,13 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 <header class="hero">
   <span class="kicker">PDF · EPUB · até mil páginas</span>
   <h1>Tradutor de Livros</h1>
-  <p class="lead">Traduz livros inteiros com o Claude ou com o Google Gemini, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
+  <p class="lead">Traduz livros inteiros com o tradutor nativo do Chrome, o Google Gemini ou o Claude, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
   <div class="cta">
-    <a class="btn primary" href="app/">Abrir o tradutor (Gemini grátis)</a>
+    <a class="btn primary" href="app/">Abrir o tradutor</a>
     <a class="btn" href="https://claude.ai/artifact/Cs1irnwcrmT94m7osaYqG6">Abrir no Claude</a>
     <a class="btn" href="https://github.com/lucaslopeslacerda/tradutor-livros">Ver o código</a>
   </div>
-  <p class="fine">Sem custos: aqui usa uma chave grátis do Google Gemini; dentro do Claude usa o limite do teu plano.</p>
+  <p class="fine">Sem custos: o texto é traduzido pelo próprio Chrome, no teu computador; só as páginas com fórmulas vão para o Gemini (chave grátis) ou para o Claude.</p>
 </header>
 
 <section aria-labelledby="como-funciona">
@@ -174,18 +174,19 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 </section>
 
 <section aria-labelledby="motores">
-  <div class="sec-head"><span class="n">01</span><h2 id="motores">Dois motores, as mesmas regras</h2></div>
+  <div class="sec-head"><span class="n">01</span><h2 id="motores">Três motores</h2></div>
   <div class="grid3">
-    <div class="card"><span class="tag">recomendado aqui</span><h3>Google Gemini</h3><p>Funciona nesta página, no GitHub. Precisas de uma chave grátis do Google AI Studio, sem cartão. A quota diária renova por volta das 8h em Portugal e a ferramenta espera sozinha quando acaba.</p></div>
+    <div class="card"><span class="tag">recomendado</span><h3>Chrome nativo + Gemini</h3><p>O texto corrido é traduzido pelo tradutor que vem dentro do Chrome para computador: rápido, sem limites e sem internet depois de descarregar o idioma. Só as páginas com fórmulas, tabelas ou digitalizadas vão para o Gemini, que lê a imagem da página. Os termos do glossário são protegidos antes de traduzir.</p></div>
+    <div class="card"><span class="tag">só Gemini</span><h3>Google Gemini</h3><p>Tradução mais natural e com as regras do modo técnico, mas limitada pela quota grátis (por minuto e por dia). A quota diária renova por volta das 8h em Portugal e a ferramenta espera sozinha quando acaba.</p></div>
     <div class="card"><span class="tag">dentro do Claude</span><h3>Claude</h3><p>Funciona quando abres o tradutor como artifact no Claude. Usa o limite do teu plano, sem chave nenhuma.</p></div>
-    <div class="card"><span class="tag">progresso</span><h3>Podes trocar a meio</h3><p>O glossário, o modo técnico e o modo visão funcionam igual nos dois. Com a cópia de segurança, um livro começado num motor pode ser continuado no outro.</p></div>
   </div>
+  <p class="read">Podes trocar de motor a meio de um livro: o progresso fica guardado por bloco. Com a cópia de segurança, um livro começado no Claude pode continuar aqui, e vice-versa.</p>
   <div class="card">
     <h3>Como obter a chave grátis do Gemini (2 minutos)</h3>
     <ol style="margin:0;padding-left:1.2em;color:var(--muted)">
       <li>Abre <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a> e entra com a tua conta Google.</li>
       <li>Carrega em <b>Create API key</b> e copia a chave (começa por <code>AIza</code>).</li>
-      <li>No tradutor, na etapa 0, escolhe <b>Google Gemini</b>, cola a chave e carrega em <b>Ligar</b>.</li>
+      <li>No tradutor, na etapa 0, cola a chave e carrega em <b>Ligar</b> (com o motor Chrome nativo, escolhe Gemini para as páginas com imagem).</li>
       <li>Deixa o modelo que a ferramenta escolhe (um modelo Flash). É o que o plano grátis deixa usar mais.</li>
     </ol>
     <p>A chave fica guardada só no teu browser. No plano grátis, o Google pode usar o texto enviado para melhorar os seus produtos: para livros publicados que estás a estudar não costuma importar, mas não uses com documentos confidenciais.</p>
@@ -299,7 +300,8 @@ Rin</code></div>
 <section aria-labelledby="limites">
   <div class="sec-head"><span class="n">07</span><h2 id="limites">Limites e cuidados</h2></div>
   <div class="read" style="display:grid;gap:10px">
-    <p><b>O motor depende de onde abres.</b> Aqui, no GitHub, traduz com o Gemini. Dentro do Claude, traduz com o Claude; aí o Gemini não pode ser contactado, por regras de segurança dos artifacts.</p>
+    <p><b>O tradutor nativo é mais literal.</b> É rápido e não tem limites, mas não reescreve frases como o Claude ou o Gemini, e não distingue português de Portugal e do Brasil. Só existe no Chrome para computador (versão 138 ou mais recente).</p>
+    <p><b>O motor depende de onde abres.</b> Aqui, no GitHub, traduz com o Chrome nativo e o Gemini. Dentro do Claude, traduz com o Claude; aí o Gemini não pode ser contactado, por regras de segurança dos artifacts.</p>
     <p><b>O plano grátis do Gemini tem quotas.</b> Há um limite de pedidos por minuto e por dia. A ferramenta respeita os dois: faz pausas curtas quando o Google pede e, quando a quota do dia acaba, espera pela renovação.</p>
     <p><b>Só trabalha com a página aberta.</b> Se o computador suspender ou fechares o separador, para. Não perdes nada: continua quando a reabrires. Para deixar a correr de noite, desliga a suspensão automática.</p>
     <p><b>Páginas com imagem gastam mais.</b> Num livro com muitas fórmulas, a espera pelo limite vai acontecer mais vezes.</p>
