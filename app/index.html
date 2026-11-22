@@ -156,6 +156,9 @@ button.small,.btnlike.small{padding:4px 10px;font-size:.82rem}
 .hidden{display:none !important}
 body:not(.is-tech) .tech{display:none !important}
 body:not(.is-pdf) .pdf-only{display:none !important}
+body:not(.is-gem) .gem{display:none !important}
+.keyrow{display:flex;gap:8px;align-items:center}
+.keyrow input{flex:1}
 @media (max-width:720px){
   .pipeline ol{grid-template-columns:1fr 1fr}
   .cols,.colhead{grid-template-columns:1fr}
@@ -170,7 +173,7 @@ body:not(.is-pdf) .pdf-only{display:none !important}
 <div class="wrap">
   <header>
     <h1>Tradutor de Livros PDF</h1>
-    <p>Feito para livros grandes, em PDF ou EPUB. Traduz bloco a bloco com o Claude e guarda cada bloco assim que fica pronto. As páginas com fórmulas, tabelas ou sem texto vão como imagem, para o Claude as ler como tu as vês. Quando o limite do teu plano acaba, fica em espera e continua sozinho.</p>
+    <p>Feito para livros grandes, em PDF ou EPUB. Traduz bloco a bloco com o Claude ou com o Google Gemini e guarda cada bloco assim que fica pronto. As páginas com fórmulas, tabelas ou sem texto vão como imagem, para o Claude as ler como tu as vês. Quando o limite do teu plano acaba, fica em espera e continua sozinho.</p>
     <nav class="pipeline" aria-label="Etapas">
       <ol>
         <li id="p1" class="active"><span class="n">1</span>Carregar livro</li>
@@ -181,7 +184,31 @@ body:not(.is-pdf) .pdf-only{display:none !important}
     </nav>
   </header>
 
-  <div id="capMsg" class="msg warn hidden">Esta página precisa de estar aberta no Claude para traduzir. Abre-a pelo link do artifact no claude.ai ou na app.</div>
+  <div id="capMsg" class="msg warn hidden"></div>
+
+  <!-- 0 -->
+  <section class="card" id="s0">
+    <div class="sec-head"><span class="step">00</span><h2>Motor de tradução</h2><p>Quem faz a tradução. Os dois seguem as mesmas regras: glossário, modo técnico e modo visão.</p></div>
+    <div class="grid2">
+      <label class="f" for="engine">Motor
+        <select id="engine">
+          <option value="claude">Claude (dentro do Claude, usa o teu plano)</option>
+          <option value="gemini">Google Gemini (chave grátis do Google AI Studio)</option>
+        </select>
+      </label>
+      <label class="f gem" for="gemModel">Modelo do Gemini <small>Os modelos Flash são os que o plano grátis deixa usar mais</small>
+        <select id="gemModel"><option value="">Liga a chave primeiro</option></select>
+      </label>
+    </div>
+    <div class="gem" style="display:grid;gap:8px">
+      <label class="f" for="gemKey">Chave da API do Gemini <small>Cria-a grátis em aistudio.google.com/apikey (com a tua conta Google, sem cartão). Fica guardada só neste browser.</small>
+        <span class="keyrow"><input type="password" id="gemKey" autocomplete="off" spellcheck="false" placeholder="AIza…"><button id="btnGemConnect">Ligar</button></span>
+      </label>
+      <label class="chk" for="gemRemember"><input type="checkbox" id="gemRemember" checked><span>Lembrar a chave neste browser</span></label>
+      <p class="note">No plano grátis, o Google pode usar o texto enviado para melhorar os seus produtos. Para livros publicados que estás a estudar não costuma importar; não uses com documentos confidenciais. A quota diária renova por volta das 8h em Portugal; quando acaba, a ferramenta espera e continua sozinha.</p>
+    </div>
+    <div id="s0Msg" class="msg"></div>
+  </section>
 
   <!-- 1 -->
   <section class="card" id="s1">
@@ -392,19 +419,151 @@ let sample = null, downloads = null;
 
 /* ---------- capabilities ---------- */
 (async () => {
+  await Promise.resolve();
   try {
     if (typeof claude !== "undefined" && claude.use) {
       [sample, downloads] = await Promise.all([claude.use("sample"), claude.use("downloads")]);
     }
   } catch (e) {}
-  if (!sample) $("#capMsg").classList.remove("hidden");
+  S.capsResolved = true;
+  initEngine();
   updateButtons();
 })();
 async function imagesAllowed(){
+  if (engine() === "gemini") return true;
   if (S.imgOK !== null) return S.imgOK;
   try { const l = sample && sample.limits ? await sample.limits() : null; S.imgOK = !!(l && l.images); } catch (e) { S.imgOK = false; }
   return S.imgOK;
 }
+
+/* ---------- motor de tradução: Claude (artifact) ou Gemini (chave própria) ---------- */
+const LS = { get(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v){ try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} } };
+const insideClaude = () => typeof claude !== "undefined" && !!claude.use;
+const engine = () => $("#engine").value;
+const GEM = { key:"", model:"", models:[] };
+function engineReady(){ return engine() === "claude" ? !!sample : !!(GEM.key && GEM.model); }
+function initEngine(){
+  const saved = LS.get("tl-engine");
+  $("#engine").value = saved === "gemini" || saved === "claude" ? saved : (sample ? "claude" : "gemini");
+  const k = LS.get("tl-gem-key"); if (k){ $("#gemKey").value = k; GEM.key = k; }
+  const m = LS.get("tl-gem-model"); if (m){ GEM.model = m; $("#gemModel").innerHTML = `<option value="${escX(m)}">${esc(m)}</option>`; }
+  syncEngine();
+  if (engine() === "gemini" && GEM.key) connectGemini(true);
+}
+function syncEngine(){
+  const g = engine() === "gemini";
+  document.body.classList.toggle("is-gem", g);
+  const cap = $("#capMsg");
+  if (!g && !sample){ cap.textContent = S.capsResolved ? "O Claude só traduz quando esta página está aberta dentro do Claude. Aqui, escolhe o motor Google Gemini na etapa 0." : ""; cap.classList.toggle("hidden", !S.capsResolved); }
+  else if (g && insideClaude()){ cap.textContent = "Dentro do Claude a página não pode contactar o Gemini. Para usar o Gemini, abre a versão do GitHub (lucaslopeslacerda.github.io/tradutor-livros/app/)."; cap.classList.remove("hidden"); }
+  else cap.classList.add("hidden");
+  updateButtons();
+}
+$("#engine").addEventListener("change", () => { LS.set("tl-engine", engine()); syncEngine(); if (engine() === "gemini" && GEM.key && !GEM.models.length) connectGemini(true); });
+$("#gemModel").addEventListener("change", () => { GEM.model = $("#gemModel").value; LS.set("tl-gem-model", GEM.model); updateButtons(); });
+$("#gemRemember").addEventListener("change", () => { if (!$("#gemRemember").checked) LS.set("tl-gem-key", null); else if (GEM.key) LS.set("tl-gem-key", GEM.key); });
+$("#btnGemConnect").onclick = () => connectGemini(false);
+$("#gemKey").addEventListener("keydown", ev => { if (ev.key === "Enter"){ ev.preventDefault(); connectGemini(false); } });
+function modelScore(name){
+  let s = 0;
+  if (/flash/.test(name)) s += 50;
+  if (/lite/.test(name)) s -= 15;
+  if (/pro/.test(name)) s += 10;
+  if (/preview|exp/.test(name)) s -= 20;
+  if (/latest/.test(name)) s += 5;
+  const v = name.match(/gemini-(\d+(?:\.\d+)?)/); if (v) s += parseFloat(v[1]) * 10;
+  return s;
+}
+async function connectGemini(silent){
+  const key = $("#gemKey").value.trim();
+  if (!key){ if (!silent) msg("#s0Msg", "warn", "Cola primeiro a chave da API do Gemini."); return; }
+  const btn = $("#btnGemConnect"); btn.disabled = true; btn.textContent = "A ligar…";
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=" + encodeURIComponent(key));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error && j.error.message ? j.error.message : "HTTP " + r.status);
+    const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""))
+      .filter(n => /^gemini/.test(n) && !/embed|image|tts|audio|live|robotics|computer|aqa|vision-only/.test(n));
+    if (!list.length) throw new Error("a chave não tem acesso a nenhum modelo Gemini de texto.");
+    list.sort((a, b) => modelScore(b) - modelScore(a));
+    GEM.key = key; GEM.models = list;
+    if (!GEM.model || !list.includes(GEM.model)) GEM.model = list[0];
+    $("#gemModel").innerHTML = list.map(n => `<option value="${escX(n)}"${n === GEM.model ? " selected" : ""}>${esc(n)}</option>`).join("");
+    LS.set("tl-gem-model", GEM.model);
+    if ($("#gemRemember").checked) LS.set("tl-gem-key", key);
+    msg("#s0Msg", "ok", `Gemini ligado. Modelo escolhido: ${GEM.model}. Podes mudar na lista.`);
+  } catch (e) {
+    const blocked = insideClaude() || /Failed to fetch|NetworkError|Load failed/i.test(String(e && e.message));
+    if (!silent || !GEM.model) msg("#s0Msg", "bad", blocked && insideClaude() ? "Dentro do Claude não é possível contactar o Gemini. Abre a versão do GitHub para o usar." : "Não consegui ligar ao Gemini: " + ((e && e.message) || e) + (blocked ? " Verifica a ligação à internet." : " Confirma se a chave está certa."));
+    if (!silent) GEM.key = "";
+  } finally { btn.disabled = false; btn.textContent = "Ligar"; updateButtons(); }
+}
+async function blobToB64(b){
+  const buf = new Uint8Array(await b.arrayBuffer()); let s = "";
+  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function gemError(status, body){
+  const err = (body && body.error) || {};
+  const e = new Error(err.message || ("HTTP " + status));
+  const details = err.details || [];
+  if (status === 429 || err.status === "RESOURCE_EXHAUSTED"){
+    e.code = "rate_limited";
+    const ri = details.find(d => /RetryInfo/.test(d["@type"] || ""));
+    if (ri && ri.retryDelay){ const sec = parseFloat(ri.retryDelay); if (sec > 0) e.retryMs = sec * 1000 + 2000; }
+    const qf = details.find(d => /QuotaFailure/.test(d["@type"] || ""));
+    if (qf && (qf.violations || []).some(v => /PerDay/i.test((v.quotaId || "") + (v.quotaMetric || "")))) e.daily = true;
+  } else if (status === 400 && /API key/i.test(e.message)) e.code = "bad_key";
+  else if (status === 403) e.code = "bad_key";
+  else if (status >= 500) e.code = "server";
+  return e;
+}
+async function gemini(prompt, { images, signal, onText } = {}){
+  const parts = [{ text: prompt }];
+  if (images) for (const b of images) parts.push({ inline_data: { mime_type: "image/jpeg", data: await blobToB64(b) } });
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEM.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEM.key)}`;
+  const r = await fetch(url, { method: "POST", signal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.3, maxOutputTokens: 32768 } }) });
+  if (!r.ok){ let body = null; try { body = await r.json(); } catch (e) {} throw gemError(r.status, body); }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "", text = "", finish = "", block = "";
+  for (;;){
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0){
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+      if (!line.startsWith("data:")) continue;
+      let j; try { j = JSON.parse(line.slice(5)); } catch (e) { continue; }
+      if (j.error) throw gemError(j.error.code || 500, j);
+      if (j.promptFeedback && j.promptFeedback.blockReason) block = j.promptFeedback.blockReason;
+      const cand = (j.candidates || [])[0];
+      if (cand){
+        for (const p of (cand.content && cand.content.parts) || []) if (p.text && !p.thought) text += p.text;
+        if (cand.finishReason) finish = cand.finishReason;
+        if (onText) onText({ text });
+      }
+    }
+  }
+  if (block){ const e = new Error("O Gemini recusou este bloco (" + block + ")."); e.code = "refused"; throw e; }
+  if (finish && !["STOP", "MAX_TOKENS", "FINISH_REASON_UNSPECIFIED"].includes(finish) && !text.trim()){
+    const e = new Error(finish === "RECITATION" ? "O Gemini recusou este bloco por considerar que estava a reproduzir texto protegido. Tenta retraduzir, ou usa o Claude para este bloco." : "O Gemini parou sem resposta (" + finish + ")."); e.code = "refused"; throw e;
+  }
+  return { text, truncated: finish === "MAX_TOKENS" };
+}
+/* pedido ao motor escolhido */
+async function llm(prompt, opts){
+  opts = opts || {};
+  if (engine() === "gemini") return gemini(prompt, opts);
+  const o = { modelTier: "default" };
+  if (opts.signal) o.signal = opts.signal;
+  if (opts.onText) o.onText = opts.onText;
+  if (opts.images) o.images = opts.images;
+  return sample(prompt, o);
+}
+
 function loadScript(src){
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("não consegui carregar " + src)); document.head.appendChild(s); });
 }
@@ -924,7 +1083,7 @@ function parseJSON(t){
   return JSON.parse(t.slice(a, b + 1));
 }
 $("#btnGloss").onclick = async () => {
-  if (!sample || !S.chunks.length || S.running) return;
+  if (!engineReady() || !S.chunks.length || S.running) return;
   const btn = $("#btnGloss"); btn.disabled = true; btn.textContent = "A analisar o livro…";
   msg("#s2Msg", "info", "A procurar nomes e termos que se repetem no livro inteiro e a pedir as traduções ao Claude…");
   try {
@@ -957,7 +1116,7 @@ ${cands.map(([w, n]) => `${w} (${n})`).join("\n") || "(nenhum)"}
 <amostras>
 ${bookSamples()}
 </amostras>`;
-    const r = await sample(prompt, { modelTier: "default" });
+    const r = await llm(prompt);
     const j = parseJSON(r.text);
     const added = addTerms((j.termos || []).filter(t => t && t.original).map(t => `${String(t.original).trim()} = ${String(t.traducao || t.original).replace(/#/g, "").trim()}${t.nota ? "  # " + String(t.nota).replace(/\s+/g, " ").trim() : ""}`));
     if (j.idioma_origem && /detetar/i.test($("#src").value)) $("#src").value = j.idioma_origem;
@@ -1101,13 +1260,13 @@ async function translateOne(i, signal){
   const live = $("#live");
   const t0 = Date.now();
   try {
-    const opts = { modelTier: "default", signal, onText: ({ text }) => {
+    const opts = { signal, onText: ({ text }) => {
       const shown = text.split(TERMS_MARK)[0];
       live.textContent = shown.slice(-600);
       const ta = document.getElementById("ta-" + i); if (ta) ta.value = shown;
     } };
     if (images) opts.images = images;
-    const r = await sample(vision ? buildVisionPrompt(i) : buildPrompt(i), opts);
+    const r = await llm(vision ? buildVisionPrompt(i) : buildPrompt(i), opts);
     let text = r.text || "";
     const k = text.lastIndexOf(TERMS_MARK);
     let newTerms = 0;
@@ -1171,7 +1330,7 @@ function nextPending(mode){
   return S.chunks.findIndex(c => c.status === "pending" && (!usesVision(c) || S.pdfDoc || S.imgOK === false) && (mode !== "sampleVis" || usesVision(c)));
 }
 async function runQueue(mode){
-  if (S.running || !sample) return;
+  if (S.running || !engineReady()) return;
   if (S.chunks.some(usesVision)) await imagesAllowed();
   if (nextPending(mode) < 0){
     const visLeft = S.chunks.filter(c => c.status === "pending" && usesVision(c)).length;
@@ -1203,10 +1362,15 @@ async function runQueue(mode){
       if (isAbort(e) || S.stopReq){ reason = "stop"; break; }
       if (e && e.code === "not_granted"){ reason = "denied"; break; }
       if (e && (e.code === "need_pdf" || e.code === "no_images")){ S.imgOK = e.code === "no_images" ? false : S.imgOK; msg("#s3Msg", "warn", e.message + " Continuo com os blocos de texto."); continue; }
+      if (e && e.code === "bad_key"){ reason = "badkey"; S.lastErr = e.message; break; }
+      if (e && e.code === "refused"){ const c = S.chunks[i]; c.status = "error"; c.err = e.message; renderRow(i); saveChunk(i); continue; }
       if (e && e.code === "rate_limited"){
         if (!$("#autoWait").checked){ reason = "limit"; break; }
-        const mins = WAIT_STEPS[Math.min(S.waitLevel, WAIT_STEPS.length - 1)]; S.waitLevel++;
-        const go = await sleepCancellable(mins * 60000, "À espera de mais limite", "O limite de uso do teu plano acabou por agora; o progresso está guardado.");
+        let ms, why;
+        if (engine() === "gemini" && e.retryMs && !e.daily && e.retryMs < 10 * 60000){ ms = e.retryMs; why = "O Gemini pediu uma pausa curta (limite por minuto)."; }
+        else { const mins = WAIT_STEPS[Math.min(S.waitLevel, WAIT_STEPS.length - 1)]; S.waitLevel++; ms = mins * 60000;
+          why = engine() === "gemini" ? (e.daily ? "A quota diária grátis do Gemini acabou; renova por volta das 8h em Portugal. O progresso está guardado." : "O Gemini atingiu o limite; o progresso está guardado.") : "O limite de uso do teu plano acabou por agora; o progresso está guardado."; }
+        const go = await sleepCancellable(ms, "À espera de mais limite", why);
         if (!go || S.stopReq){ reason = "stop"; break; }
         continue;
       }
@@ -1225,7 +1389,8 @@ async function runQueue(mode){
   const visLeft = S.chunks.filter(c => c.status === "pending" && usesVision(c)).length;
   const probs = S.chunks.filter(c => c.status === "error" || c.status === "cut").length;
   const terms = S.newTermsSession ? ` Entraram ${S.newTermsSession} termos novos no glossário.` : "";
-  if (reason === "denied") setState("error", "Sem autorização", "A página não pode usar o Claude. Aceita o pedido de permissão e tenta de novo.");
+  if (reason === "badkey") setState("error", "Chave do Gemini recusada", (S.lastErr || "") + " Confirma a chave na etapa 0.");
+  else if (reason === "denied") setState("error", "Sem autorização", "A página não pode usar o Claude. Aceita o pedido de permissão e tenta de novo.");
   else if (reason === "limit") setState("wait", "Limite atingido", "O limite do teu plano acabou por agora. O progresso está guardado: carrega em Continuar mais tarde.");
   else if (reason === "stop") setState("idle", "Em pausa", `${fmt(S.sessionDone)} blocos feitos nesta sessão. Carrega em Continuar quando quiseres.${terms}`);
   else if (mode !== "all" && S.sampleIndex != null) setState("idle", "Amostra pronta", `Vê o bloco ${S.sampleIndex + 1} na etapa 4. Se estiver bem, carrega em Traduzir tudo; se não, ajusta o glossário ou o estilo e retraduz.${terms}`);
@@ -1241,7 +1406,7 @@ $("#btnAll").onclick = () => runQueue("all");
 $("#btnStop").onclick = () => { S.stopReq = true; if (S.wait) S.wait.done(false); if (S.ctrl) S.ctrl.abort(); };
 
 async function retranslate(i, withVision){
-  if (S.running || !sample) return;
+  if (S.running || !engineReady()) return;
   const c = S.chunks[i];
   if (withVision) c.vis = true;
   S.running = true; S.ctrl = new AbortController(); updateButtons();
@@ -1275,7 +1440,7 @@ function visible(c){
 function filteredIdx(){ const out = []; S.chunks.forEach((c, i) => { if (visible(c)) out.push(i); }); return out; }
 function rowHTML(c, i){
   const problem = c.status === "error" || c.status === "cut";
-  const dis = S.running || !sample ? "disabled" : "";
+  const dis = S.running || !engineReady() ? "disabled" : "";
   const canVis = isPdf() && c.type !== "vision" && !c.vis;
   return `<div class="row-head"><span class="num">Bloco ${fmt(i + 1)}</span><span class="pg">${unitLbl(c.p1, c.p2)}</span><span class="pill ${c.status}">${statusLabel(c.status)}</span>
     ${usesVision(c) ? `<span class="pill vision">Com imagem${c.why ? ": " + esc(c.why) : ""}</span>` : ""}<span class="sp"></span>
@@ -1374,7 +1539,7 @@ function updateProgress(){
   } else $("#etaText").textContent = "";
 }
 function updateButtons(){
-  const has = S.chunks.length > 0, can = has && !!sample && !S.running;
+  const has = S.chunks.length > 0, can = has && engineReady() && !S.running;
   const anyDone = S.chunks.some(c => c.status === "done");
   const anyPending = S.chunks.some(c => c.status === "pending");
   const anyVisPending = S.chunks.some(c => c.status === "pending" && usesVision(c));
@@ -1384,14 +1549,17 @@ function updateButtons(){
   $("#btnAll").disabled = !can || !anyPending;
   $("#btnAll").textContent = anyDone && anyPending ? "Continuar" : "Traduzir tudo";
   $("#btnStop").disabled = !S.running;
-  $("#btnPdf").disabled = !anyDone || !downloads;
-  $("#btnBi").disabled = !anyDone || !downloads || !S.pdfDoc;
-  $("#btnEpub").disabled = !anyDone || !downloads;
-  $("#btnTxt").disabled = !anyDone || !downloads;
-  $("#btnBackup").disabled = !has || !downloads;
+  $("#btnPdf").disabled = !anyDone;
+  $("#btnBi").disabled = !anyDone || !S.pdfDoc;
+  $("#btnEpub").disabled = !anyDone;
+  $("#btnTxt").disabled = !anyDone;
+  $("#btnBackup").disabled = !has;
   $("#btnCopy").disabled = !anyDone;
   $("#size").disabled = $("#vision").disabled = !canRechunk() || S.running;
-  document.querySelectorAll('button[data-act="re"],button[data-act="vis"]').forEach(b => b.disabled = S.running || !sample);
+  document.querySelectorAll('button[data-act="re"],button[data-act="vis"]').forEach(b => b.disabled = S.running || !engineReady());
+  const dl = !!downloads || !insideClaude();
+  ["#btnPdf","#btnBi","#btnEpub","#btnTxt","#btnBackup"].forEach(id => { if (!dl) $(id).disabled = true; });
+  $("#engine").disabled = S.running;
   document.querySelectorAll('button[data-act="view"]').forEach(b => b.disabled = !S.pdfDoc);
 }
 function updatePipeline(){
@@ -1726,7 +1894,13 @@ async function buildEPUB(){
 
 /* ---------- descarregar ---------- */
 async function saveFile(filename, data){
-  if (!downloads){ msg("#s4Msg", "warn", "Os downloads não estão disponíveis aqui. Usa Copiar tudo."); return; }
+  if (!downloads){
+    if (insideClaude()){ msg("#s4Msg", "warn", "Os downloads não estão disponíveis aqui. Usa Copiar tudo."); return; }
+    const blob = data instanceof Blob ? data : new Blob([data], { type: /\.json$/.test(filename) ? "application/json" : "text/plain;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    msg("#s4Msg", "ok", "Ficheiro pronto: " + filename); return;
+  }
   try { await downloads.save({ filename, data }); msg("#s4Msg", "ok", "Ficheiro pronto: " + filename); }
   catch (e) {
     if (e && e.code === "declined") msg("#s4Msg", "info", "Download cancelado.");

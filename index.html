@@ -105,12 +105,13 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 <header class="hero">
   <span class="kicker">PDF · EPUB · até mil páginas</span>
   <h1>Tradutor de Livros</h1>
-  <p class="lead">Traduz livros inteiros com o Claude, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
+  <p class="lead">Traduz livros inteiros com o Claude ou com o Google Gemini, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
   <div class="cta">
-    <a class="btn primary" href="https://claude.ai/artifact/Cs1irnwcrmT94m7osaYqG6">Abrir o tradutor no Claude</a>
+    <a class="btn primary" href="app/">Abrir o tradutor (Gemini grátis)</a>
+    <a class="btn" href="https://claude.ai/artifact/Cs1irnwcrmT94m7osaYqG6">Abrir no Claude</a>
     <a class="btn" href="https://github.com/lucaslopeslacerda/tradutor-livros">Ver o código</a>
   </div>
-  <p class="fine">A tradução corre dentro do Claude e usa o limite do teu plano: não há chave de API nem custos extra.</p>
+  <p class="fine">Sem custos: aqui usa uma chave grátis do Google Gemini; dentro do Claude usa o limite do teu plano.</p>
 </header>
 
 <section aria-labelledby="como-funciona">
@@ -151,7 +152,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
         <text x="430" y="224" text-anchor="middle" font-size="12" fill="var(--muted)">fórmulas · tabelas</text>
 
         <rect x="560" y="104" width="140" height="92" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/>
-        <text x="630" y="134" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Claude</text>
+        <text x="630" y="134" text-anchor="middle" font-weight="600" font-size="15" fill="var(--ink)">Claude ou Gemini</text>
         <text x="630" y="154" text-anchor="middle" font-size="12" fill="var(--muted)">+ glossário</text>
         <text x="630" y="170" text-anchor="middle" font-size="12" fill="var(--muted)">+ contexto anterior</text>
         <text x="630" y="186" text-anchor="middle" font-size="12" fill="var(--muted)">pausa no limite</text>
@@ -172,13 +173,32 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
   </div>
 </section>
 
+<section aria-labelledby="motores">
+  <div class="sec-head"><span class="n">01</span><h2 id="motores">Dois motores, as mesmas regras</h2></div>
+  <div class="grid3">
+    <div class="card"><span class="tag">recomendado aqui</span><h3>Google Gemini</h3><p>Funciona nesta página, no GitHub. Precisas de uma chave grátis do Google AI Studio, sem cartão. A quota diária renova por volta das 8h em Portugal e a ferramenta espera sozinha quando acaba.</p></div>
+    <div class="card"><span class="tag">dentro do Claude</span><h3>Claude</h3><p>Funciona quando abres o tradutor como artifact no Claude. Usa o limite do teu plano, sem chave nenhuma.</p></div>
+    <div class="card"><span class="tag">progresso</span><h3>Podes trocar a meio</h3><p>O glossário, o modo técnico e o modo visão funcionam igual nos dois. Com a cópia de segurança, um livro começado num motor pode ser continuado no outro.</p></div>
+  </div>
+  <div class="card">
+    <h3>Como obter a chave grátis do Gemini (2 minutos)</h3>
+    <ol style="margin:0;padding-left:1.2em;color:var(--muted)">
+      <li>Abre <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a> e entra com a tua conta Google.</li>
+      <li>Carrega em <b>Create API key</b> e copia a chave (começa por <code>AIza</code>).</li>
+      <li>No tradutor, na etapa 0, escolhe <b>Google Gemini</b>, cola a chave e carrega em <b>Ligar</b>.</li>
+      <li>Deixa o modelo que a ferramenta escolhe (um modelo Flash). É o que o plano grátis deixa usar mais.</li>
+    </ol>
+    <p>A chave fica guardada só no teu browser. No plano grátis, o Google pode usar o texto enviado para melhorar os seus produtos: para livros publicados que estás a estudar não costuma importar, mas não uses com documentos confidenciais.</p>
+  </div>
+</section>
+
 <section aria-labelledby="como-usar">
-  <div class="sec-head"><span class="n">01</span><h2 id="como-usar">Como usar</h2></div>
+  <div class="sec-head"><span class="n">02</span><h2 id="como-usar">Como usar</h2></div>
   <div class="steps">
     <div class="step">
       <div class="txt">
         <h3>Carregar o livro</h3>
-        <p>Abre o tradutor no Claude e arrasta o PDF ou o EPUB para a etapa 1. O ficheiro é lido no teu browser.</p>
+        <p>Abre o tradutor, escolhe o motor na etapa 0 e arrasta o PDF ou o EPUB para a etapa 1. O ficheiro é lido no teu browser.</p>
         <ul>
           <li>PDFs com texto selecionável funcionam diretamente.</li>
           <li>PDFs digitalizados são lidos pelo modo visão.</li>
@@ -225,7 +245,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 </section>
 
 <section aria-labelledby="o-que-faz">
-  <div class="sec-head"><span class="n">02</span><h2 id="o-que-faz">O que a torna diferente</h2></div>
+  <div class="sec-head"><span class="n">03</span><h2 id="o-que-faz">O que a torna diferente</h2></div>
   <div class="grid3">
     <div class="card"><span class="tag">livros grandes</span><h3>Mil páginas, aos poucos</h3><p>Divide o livro em blocos de cerca de 3 páginas, guarda cada um no browser e retoma onde ficou, mesmo noutro dia ou noutro computador (com a cópia de segurança).</p></div>
     <div class="card"><span class="tag">consistência</span><h3>Glossário vivo</h3><p>Os termos novos que aparecem a meio do livro entram sozinhos no glossário. Cada bloco só leva os termos que aparecem nele, por isso gasta pouco.</p></div>
@@ -237,7 +257,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 </section>
 
 <section aria-labelledby="tecnico">
-  <div class="sec-head"><span class="n">03</span><h2 id="tecnico">Termos técnicos: o que fica em inglês</h2></div>
+  <div class="sec-head"><span class="n">04</span><h2 id="tecnico">Termos técnicos: o que fica em inglês</h2></div>
   <p class="read">A tradução palavra a palavra de termos técnicos é o erro mais comum dos tradutores automáticos. Aqui, cada decisão fica escrita no glossário, com a razão, para a poderes confirmar ou mudar:</p>
   <pre class="gloss">flip-flop = flip-flop                        <span class="c"># mantém-se em inglês na literatura técnica</span>
 latch = latch                                <span class="c"># mantém-se em inglês</span>
@@ -248,7 +268,7 @@ shift register = registo de deslocamento     <span class="c"># tradução consag
 </section>
 
 <section aria-labelledby="visao">
-  <div class="sec-head"><span class="n">04</span><h2 id="visao">Porque é que as fórmulas vão como imagem</h2></div>
+  <div class="sec-head"><span class="n">05</span><h2 id="visao">Porque é que as fórmulas vão como imagem</h2></div>
   <p class="read">Num PDF, uma equação são pedaços de texto soltos em posições diferentes. Lidos como texto, chegam assim ao tradutor:</p>
   <div class="vs">
     <div class="bad"><b>Texto extraído do PDF</b><code>Av = − Rf
@@ -260,12 +280,12 @@ Rin</code></div>
 </section>
 
 <section aria-labelledby="comparar">
-  <div class="sec-head"><span class="n">05</span><h2 id="comparar">Comparado com outras opções</h2></div>
+  <div class="sec-head"><span class="n">06</span><h2 id="comparar">Comparado com outras opções</h2></div>
   <div class="tablewrap">
   <table>
     <thead><tr><th></th><th>Tradutor de Livros</th><th>BabelDOC / PDFMathTranslate</th><th>DeepL</th><th>Calibre + Ebook Translator</th></tr></thead>
     <tbody>
-      <tr><td>Custo para mil páginas</td><td>incluído no plano Claude</td><td>quota grátis, depois pago</td><td>plano Pro; livro tem de ser dividido</td><td>pagas a API</td></tr>
+      <tr><td>Custo para mil páginas</td><td>grátis (Gemini) ou incluído no plano Claude</td><td>quota grátis, depois pago</td><td>plano Pro; livro tem de ser dividido</td><td>pagas a API</td></tr>
       <tr><td>Glossário com razões</td><td>sim</td><td>glossário</td><td>glossário</td><td>básico</td></tr>
       <tr><td>Regras para termos técnicos</td><td>sim</td><td>não</td><td>não</td><td>não</td></tr>
       <tr><td>Fórmulas</td><td>sim (LaTeX desenhado)</td><td>sim, no sítio original</td><td>parcial</td><td>não</td></tr>
@@ -277,9 +297,10 @@ Rin</code></div>
 </section>
 
 <section aria-labelledby="limites">
-  <div class="sec-head"><span class="n">06</span><h2 id="limites">Limites e cuidados</h2></div>
+  <div class="sec-head"><span class="n">07</span><h2 id="limites">Limites e cuidados</h2></div>
   <div class="read" style="display:grid;gap:10px">
-    <p><b>Só traduz dentro do Claude.</b> A tradução usa o Claude a partir do próprio artifact. Esta página do GitHub e o código em <code>app/</code> não traduzem sozinhos; servem para apresentar e guardar a ferramenta.</p>
+    <p><b>O motor depende de onde abres.</b> Aqui, no GitHub, traduz com o Gemini. Dentro do Claude, traduz com o Claude; aí o Gemini não pode ser contactado, por regras de segurança dos artifacts.</p>
+    <p><b>O plano grátis do Gemini tem quotas.</b> Há um limite de pedidos por minuto e por dia. A ferramenta respeita os dois: faz pausas curtas quando o Google pede e, quando a quota do dia acaba, espera pela renovação.</p>
     <p><b>Só trabalha com a página aberta.</b> Se o computador suspender ou fechares o separador, para. Não perdes nada: continua quando a reabrires. Para deixar a correr de noite, desliga a suspensão automática.</p>
     <p><b>Páginas com imagem gastam mais.</b> Num livro com muitas fórmulas, a espera pelo limite vai acontecer mais vezes.</p>
     <p><b>Não refaz o layout no sítio.</b> A tradução não fica exatamente onde estava o texto original. Por isso existe o PDF bilingue.</p>
@@ -288,8 +309,9 @@ Rin</code></div>
 </section>
 
 <section aria-labelledby="faq">
-  <div class="sec-head"><span class="n">07</span><h2 id="faq">Perguntas frequentes</h2></div>
+  <div class="sec-head"><span class="n">08</span><h2 id="faq">Perguntas frequentes</h2></div>
   <div>
+    <details><summary>O Gemini é mesmo grátis?</summary><p>Sim. O plano grátis da API do Gemini não é um período experimental e não pede cartão. Tem limites de pedidos por minuto e por dia, que podes ver no Google AI Studio. Se um dia quiseres ir mais depressa, é aí que se ativa a faturação, mas não é preciso.</p></details>
     <details><summary>Onde fica guardado o progresso?</summary><p>No próprio browser (IndexedDB), bloco a bloco. Para mudar de computador ou para te protegeres de uma limpeza de dados, usa o botão Cópia de segurança e depois Importar cópia de segurança.</p></details>
     <details><summary>Retomei um livro e as páginas com imagem não avançam.</summary><p>Essas páginas precisam do PDF original. Carrega o mesmo ficheiro na etapa 1: ele fica ligado ao livro já começado, sem perder nada.</p></details>
     <details><summary>Um bloco saiu com a fórmula ou a tabela baralhada.</summary><p>Usa Retraduzir com imagem nesse bloco, ou Ver página para comparar com o original. Também podes editar a tradução à mão.</p></details>
@@ -299,7 +321,7 @@ Rin</code></div>
 </section>
 
 <footer>
-  <p>Feito com o Claude. Usa <a href="https://mozilla.github.io/pdf.js/">pdf.js</a>, <a href="https://pdf-lib.js.org/">pdf-lib</a>, <a href="https://stuk.github.io/jszip/">JSZip</a>, <a href="https://www.mathjax.org/">MathJax</a> e as fontes <a href="https://dejavu-fonts.github.io/">DejaVu</a>.</p>
+  <p>Feito com o Claude. Traduz com o Claude ou com o Google Gemini. Usa <a href="https://mozilla.github.io/pdf.js/">pdf.js</a>, <a href="https://pdf-lib.js.org/">pdf-lib</a>, <a href="https://stuk.github.io/jszip/">JSZip</a>, <a href="https://www.mathjax.org/">MathJax</a> e as fontes <a href="https://dejavu-fonts.github.io/">DejaVu</a>.</p>
   <p>Código: <a href="https://github.com/lucaslopeslacerda/tradutor-livros">github.com/lucaslopeslacerda/tradutor-livros</a></p>
 </footer>
 
