@@ -105,13 +105,13 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 <header class="hero">
   <span class="kicker">PDF · EPUB · até mil páginas</span>
   <h1>Tradutor de Livros</h1>
-  <p class="lead">Traduz livros inteiros com o tradutor nativo do Chrome, o Google Gemini ou o Claude, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
+  <p class="lead">Traduz livros inteiros com o Google Tradutor, o tradutor nativo do Chrome, o Google Gemini ou o Claude, bloco a bloco, com um glossário que mantém cada nome e cada termo técnico igual do primeiro ao último capítulo. As páginas com fórmulas e tabelas são lidas como imagem, e o resultado sai em PDF, PDF bilingue ou EPUB.</p>
   <div class="cta">
     <a class="btn primary" href="app/">Abrir o tradutor</a>
     <a class="btn" href="https://claude.ai/artifact/Cs1irnwcrmT94m7osaYqG6">Abrir no Claude</a>
     <a class="btn" href="https://github.com/lucaslopeslacerda/tradutor-livros">Ver o código</a>
   </div>
-  <p class="fine">Sem custos: o texto é traduzido pelo próprio Chrome, no teu computador; só as páginas com fórmulas vão para o Gemini (chave grátis) ou para o Claude.</p>
+  <p class="fine">Sem custos: o texto é traduzido pelo Google Tradutor, através de um pequeno script grátis na tua conta Google (5 000 pedidos por dia), ou pelo próprio Chrome.</p>
 </header>
 
 <section aria-labelledby="como-funciona">
@@ -174,9 +174,10 @@ footer{border-top:1px solid var(--line);padding:28px 0 60px;color:var(--muted);f
 </section>
 
 <section aria-labelledby="motores">
-  <div class="sec-head"><span class="n">01</span><h2 id="motores">Três motores</h2></div>
+  <div class="sec-head"><span class="n">01</span><h2 id="motores">Motores de tradução</h2></div>
   <div class="grid3">
-    <div class="card"><span class="tag">recomendado</span><h3>Chrome nativo + Gemini</h3><p>O texto corrido é traduzido pelo tradutor que vem dentro do Chrome para computador: rápido, sem limites e sem internet depois de descarregar o idioma. Só as páginas com fórmulas, tabelas ou digitalizadas vão para o Gemini, que lê a imagem da página. Os termos do glossário são protegidos antes de traduzir.</p></div>
+    <div class="card"><span class="tag">recomendado</span><h3>Google Tradutor</h3><p>A qualidade do Google Tradutor, de graça, através de um Google Apps Script na tua conta. Cria-se uma vez, em 5 minutos, com o código e o passo a passo que estão na etapa 0 do tradutor. A quota é de 5 000 pedidos por dia, o que chega para um livro de mil páginas. Os termos do glossário são protegidos.</p></div>
+    <div class="card"><span class="tag">sem configurar nada</span><h3>Chrome nativo</h3><p>O texto corrido é traduzido pelo tradutor que vem dentro do Chrome para computador: rápido, sem limites e sem internet depois de descarregar o idioma. Só as páginas com fórmulas, tabelas ou digitalizadas vão para o Gemini, que lê a imagem da página. Os termos do glossário são protegidos antes de traduzir.</p></div>
     <div class="card"><span class="tag">só Gemini</span><h3>Google Gemini</h3><p>Tradução mais natural e com as regras do modo técnico, mas limitada pela quota grátis (por minuto e por dia). A quota diária renova por volta das 8h em Portugal e a ferramenta espera sozinha quando acaba.</p></div>
     <div class="card"><span class="tag">dentro do Claude</span><h3>Claude</h3><p>Funciona quando abres o tradutor como artifact no Claude. Usa o limite do teu plano, sem chave nenhuma.</p></div>
   </div>

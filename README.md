@@ -8,7 +8,8 @@ Tradutor de livros PDF e EPUB que traduz com o Google Gemini (chave grátis) ou 
 
 ## O que faz
 
-- **Três motores:** tradutor nativo do Chrome (Translator API: rápido, grátis, sem limites) com Gemini ou Claude só para as páginas com fórmulas; só Gemini (chave grátis do Google AI Studio); ou Claude (dentro do artifact).
+- **Google Tradutor** através de um Google Apps Script do próprio utilizador (`LanguageApp.translate`, 5 000 pedidos/dia grátis), com os termos do glossário protegidos por `notranslate`.
+- **Outros motores:** tradutor nativo do Chrome (Translator API: rápido, grátis, sem limites) com Gemini ou Claude só para as páginas com fórmulas; só Gemini (chave grátis do Google AI Studio); ou Claude (dentro do artifact).
 - **Livros grandes:** traduz bloco a bloco (cerca de 3 páginas por bloco) e guarda cada bloco no browser. Quando o limite ou a quota diária acaba, fica em espera e retoma sozinho.
 - **Glossário vivo:** procura no livro inteiro os nomes e termos que se repetem e mantém-nos iguais do início ao fim. Os termos novos são acrescentados durante a tradução.
 - **Modo técnico:** segue a convenção dos manuais da área (flip-flop fica flip-flop, op-amp passa a amplificador operacional (AmpOp)) e não mexe em código, unidades, pinos nem referências de componentes.
