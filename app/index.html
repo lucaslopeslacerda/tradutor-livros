@@ -523,9 +523,17 @@ async function gemini(prompt, { images, signal, onText } = {}){
   const parts = [{ text: prompt }];
   if (images) for (const b of images) parts.push({ inline_data: { mime_type: "image/jpeg", data: await blobToB64(b) } });
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEM.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEM.key)}`;
+  const think = !GEM.noThink && /gemini-[3-9]/.test(GEM.model);
+  const gc = { maxOutputTokens: 32768 };
+  if (think) gc.thinkingConfig = { thinkingLevel: "low" }; // tradução não precisa de raciocínio longo: responde muito mais depressa
+  else gc.temperature = 0.3;
   const r = await fetch(url, { method: "POST", signal, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.3, maxOutputTokens: 32768 } }) });
-  if (!r.ok){ let body = null; try { body = await r.json(); } catch (e) {} throw gemError(r.status, body); }
+    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: gc }) });
+  if (!r.ok){
+    let body = null; try { body = await r.json(); } catch (e) {}
+    if (think && r.status === 400 && /think/i.test(JSON.stringify(body || ""))){ GEM.noThink = true; return gemini(prompt, { images, signal, onText }); }
+    throw gemError(r.status, body);
+  }
   const reader = r.body.getReader(), dec = new TextDecoder();
   let buf = "", text = "", finish = "", block = "";
   for (;;){
@@ -1116,7 +1124,10 @@ ${cands.map(([w, n]) => `${w} (${n})`).join("\n") || "(nenhum)"}
 <amostras>
 ${bookSamples()}
 </amostras>`;
-    const r = await llm(prompt);
+    const g0 = Date.now();
+    const gt = setInterval(() => { const el = Math.round((Date.now() - g0) / 1000); msg("#s2Msg", "info", `A procurar nomes e termos no livro inteiro e a pedir as traduções… ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}${el > 30 && engine() === "claude" && !S.everGot ? ". Se o Claude mostrou um pedido de permissão para esta página, aceita-o." : ""}`); }, 1000);
+    let r; try { r = await llm(prompt); } finally { clearInterval(gt); }
+    S.everGot = true;
     const j = parseJSON(r.text);
     const added = addTerms((j.termos || []).filter(t => t && t.original).map(t => `${String(t.original).trim()} = ${String(t.traducao || t.original).replace(/#/g, "").trim()}${t.nota ? "  # " + String(t.nota).replace(/\s+/g, " ").trim() : ""}`));
     if (j.idioma_origem && /detetar/i.test($("#src").value)) $("#src").value = j.idioma_origem;
@@ -1259,8 +1270,27 @@ async function translateOne(i, signal){
   setState("run", `A traduzir o bloco ${fmt(i + 1)} de ${fmt(S.chunks.length)}${vision ? " (com imagem)" : ""}`, `${unitLbl(c.p1, c.p2)}${S.sessionDone ? ` · ${fmt(S.sessionDone)} feitos nesta sessão` : ""}`);
   const live = $("#live");
   const t0 = Date.now();
+  let lastText = t0, got = 0, timedOut = false;
+  const local = new AbortController();
+  const onOuter = () => local.abort();
+  if (signal) signal.addEventListener("abort", onOuter);
+  const title = `A traduzir o bloco ${fmt(i + 1)} de ${fmt(S.chunks.length)}${vision ? " (com imagem)" : ""}`;
+  const tick = setInterval(() => {
+    const now = Date.now(), el = Math.round((now - t0) / 1000);
+    const t = `${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}`;
+    let phase;
+    if (got) phase = `a receber a tradução (${fmt(got)} caracteres)`;
+    else if (el < 15) phase = "pedido enviado, à espera da resposta";
+    else phase = engine() === "claude" && !S.everGot
+      ? "ainda sem resposta. Se o Claude mostrou um pedido de permissão para esta página, aceita-o"
+      : "o modelo ainda está a preparar a resposta";
+    setState("run", title, `${unitLbl(c.p1, c.p2)} · ${t} · ${phase}`);
+    const silent = now - lastText;
+    if (silent > (got ? 120000 : 300000)){ timedOut = true; local.abort(); }
+  }, 1000);
   try {
-    const opts = { signal, onText: ({ text }) => {
+    const opts = { signal: local.signal, onText: ({ text }) => {
+      lastText = Date.now(); got = text.length; S.everGot = true;
       const shown = text.split(TERMS_MARK)[0];
       live.textContent = shown.slice(-600);
       const ta = document.getElementById("ta-" + i); if (ta) ta.value = shown;
@@ -1275,13 +1305,16 @@ async function translateOne(i, signal){
     if (r.truncated){ c.status = "cut"; c.err = "A resposta foi cortada a meio porque o bloco é grande demais."; }
     else if (!c.out){ c.status = "error"; c.err = "A resposta veio vazia."; }
     else c.status = "done";
-    S.times.push(Date.now() - t0); if (S.times.length > 10) S.times.shift();
+    S.times.push(Date.now() - t0); if (S.times.length > 10) S.times.shift(); S.everGot = true;
     if (newTerms) S.newTermsSession = (S.newTermsSession || 0) + newTerms;
     return c.status;
   } catch (e) {
     c.status = prevStatus; c.err = prevErr;
+    if (timedOut && !(signal && signal.aborted)){ const te = new Error(got ? "a resposta parou a meio" : "sem resposta durante 5 minutos"); te.code = "timeout"; throw te; }
     throw e;
   } finally {
+    clearInterval(tick);
+    if (signal) signal.removeEventListener("abort", onOuter);
     live.textContent = "";
     renderRow(i); updateProgress(); saveChunk(i); saveMetaSoon();
   }
