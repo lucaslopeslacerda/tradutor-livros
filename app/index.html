@@ -323,6 +323,15 @@ body:not(.is-gem) .gem{display:none !important}
           <option value="100">100 blocos</option>
         </select>
       </label>
+      <label class="f" for="parallel">Pedidos em simultâneo <small>Mais pedidos ao mesmo tempo = mais rápido. Se aparecerem muitas pausas por limite, baixa.</small>
+        <select id="parallel">
+          <option value="1">1 (mais lento, mais seguro)</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="6">6</option>
+        </select>
+      </label>
       <div style="display:grid;gap:8px">
         <label class="chk" for="autoWait"><input type="checkbox" id="autoWait" checked><span>Quando o limite acabar, esperar e continuar sozinho<small>Tenta de novo com intervalos cada vez maiores, até 30 min.</small></span></label>
         <label class="chk" for="wake"><input type="checkbox" id="wake" checked><span>Manter o ecrã ligado enquanto traduz<small id="wakeNote">Se o computador suspender, a tradução para até voltares.</small></span></label>
@@ -343,6 +352,7 @@ body:not(.is-gem) .gem{display:none !important}
     <div class="prog-line"><span id="progText">0 de 0 blocos traduzidos</span><span id="etaText"></span></div>
     <div class="live" id="live" aria-live="off"></div>
     <div id="s3Msg" class="msg"></div>
+    <details id="logBox"><summary class="note" style="cursor:pointer">Registo da sessão (tempos de cada bloco e pausas)</summary><ol id="log" class="note" style="margin:8px 0 0;padding-left:1.2em;max-height:220px;overflow:auto;font-variant-numeric:tabular-nums"></ol></details>
   </section>
 
   <!-- 4 -->
@@ -452,6 +462,8 @@ function initEngine(){
 }
 function syncEngine(){
   const g = engine() === "gemini";
+  const pv = LS.get("tl-parallel-" + engine());
+  $("#parallel").value = pv || (g ? "3" : "1");
   document.body.classList.toggle("is-gem", g);
   const cap = $("#capMsg");
   if (!g && !sample){ cap.textContent = S.capsResolved ? "O Claude só traduz quando esta página está aberta dentro do Claude. Aqui, escolhe o motor Google Gemini na etapa 0." : ""; cap.classList.toggle("hidden", !S.capsResolved); }
@@ -460,6 +472,7 @@ function syncEngine(){
   updateButtons();
 }
 $("#engine").addEventListener("change", () => { LS.set("tl-engine", engine()); syncEngine(); if (engine() === "gemini" && GEM.key && !GEM.models.length) connectGemini(true); });
+$("#parallel").addEventListener("change", () => LS.set("tl-parallel-" + engine(), $("#parallel").value));
 $("#gemModel").addEventListener("change", () => { GEM.model = $("#gemModel").value; LS.set("tl-gem-model", GEM.model); updateButtons(); });
 $("#gemRemember").addEventListener("change", () => { if (!$("#gemRemember").checked) LS.set("tl-gem-key", null); else if (GEM.key) LS.set("tl-gem-key", GEM.key); });
 $("#btnGemConnect").onclick = () => connectGemini(false);
@@ -525,13 +538,16 @@ async function gemini(prompt, { images, signal, onText } = {}){
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEM.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEM.key)}`;
   const think = !GEM.noThink && /gemini-[3-9]/.test(GEM.model);
   const gc = { maxOutputTokens: 32768 };
-  if (think) gc.thinkingConfig = { thinkingLevel: "low" }; // tradução não precisa de raciocínio longo: responde muito mais depressa
+  if (think) gc.thinkingConfig = { thinkingLevel: /flash/.test(GEM.model) && !GEM.noMinimal ? "minimal" : "low" }; // tradução não precisa de raciocínio longo: responde muito mais depressa
   else gc.temperature = 0.3;
   const r = await fetch(url, { method: "POST", signal, headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: gc }) });
   if (!r.ok){
     let body = null; try { body = await r.json(); } catch (e) {}
-    if (think && r.status === 400 && /think/i.test(JSON.stringify(body || ""))){ GEM.noThink = true; return gemini(prompt, { images, signal, onText }); }
+    if (think && r.status === 400 && /think/i.test(JSON.stringify(body || ""))){
+      if (gc.thinkingConfig.thinkingLevel === "minimal") GEM.noMinimal = true; else GEM.noThink = true;
+      return gemini(prompt, { images, signal, onText });
+    }
     throw gemError(r.status, body);
   }
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -1254,8 +1270,40 @@ function cleanOut(t){
 function isAbort(e){ return e && (e.name === "AbortError" || e.code === "aborted" || e.code === "cancelled"); }
 const usesVision = c => c.type === "vision" || c.vis;
 
-async function translateOne(i, signal){
-  const c = S.chunks[i];
+/* registo de eventos, para perceber onde se gasta o tempo */
+function addLog(text){
+  const ol = $("#log"); if (!ol) return;
+  const li = document.createElement("li");
+  li.textContent = new Date().toLocaleTimeString("pt-PT", { hour:"2-digit", minute:"2-digit", second:"2-digit" }) + " · " + text;
+  ol.prepend(li); while (ol.children.length > 60) ol.lastChild.remove();
+}
+const secs = ms => (ms / 1000).toFixed(0) + " s";
+
+/* painel de estado: mostra todos os pedidos em curso */
+S.active = new Map();
+let stateTicker = null;
+function startTicker(){
+  if (stateTicker) return;
+  stateTicker = setInterval(() => {
+    if (S.wait || !S.active.size) return;
+    const now = Date.now(); const parts = [];
+    let anyNoResp = false;
+    for (const [c, a] of S.active){
+      const i = S.chunks.indexOf(c); if (i < 0) continue;
+      const el = Math.round((now - a.t0) / 1000);
+      parts.push(`bloco ${fmt(i + 1)}${a.vision ? " (imagem)" : ""} ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}${a.got ? ` · ${fmt(a.got)} car.` : ""}`);
+      if (!a.got && el > 15) anyNoResp = true;
+    }
+    const title = S.active.size > 1 ? `A traduzir ${S.active.size} blocos em simultâneo` : "A traduzir";
+    let sub = parts.join("  |  ");
+    if (anyNoResp && engine() === "claude" && !S.everGot) sub += " · Se o Claude mostrou um pedido de permissão para esta página, aceita-o.";
+    if (S.sessionDone) sub += ` · ${fmt(S.sessionDone)} feitos nesta sessão`;
+    setState("run", title, sub);
+  }, 1000);
+}
+function stopTicker(){ clearInterval(stateTicker); stateTicker = null; }
+
+async function translateOne(c, signal){
   const prevStatus = c.status, prevErr = c.err;
   let vision = usesVision(c);
   let images = null;
@@ -1265,38 +1313,28 @@ async function translateOne(i, signal){
     images = [];
     for (let p = c.p1; p <= Math.min(c.p2, c.p1 + 2); p++) images.push(await renderPageBlob(p, c.p2 > c.p1 ? 1100 : 1400));
   }
-  S.current = i;
-  c.status = "working"; c.err = ""; renderRow(i); updateProgress();
-  setState("run", `A traduzir o bloco ${fmt(i + 1)} de ${fmt(S.chunks.length)}${vision ? " (com imagem)" : ""}`, `${unitLbl(c.p1, c.p2)}${S.sessionDone ? ` · ${fmt(S.sessionDone)} feitos nesta sessão` : ""}`);
+  const idx = () => S.chunks.indexOf(c);
+  S.current = idx();
+  c.status = "working"; c.err = ""; renderRow(idx()); updateProgress();
   const live = $("#live");
   const t0 = Date.now();
-  let lastText = t0, got = 0, timedOut = false;
+  const a = { t0, got: 0, vision };
+  S.active.set(c, a);
+  let lastText = t0, timedOut = false;
   const local = new AbortController();
   const onOuter = () => local.abort();
   if (signal) signal.addEventListener("abort", onOuter);
-  const title = `A traduzir o bloco ${fmt(i + 1)} de ${fmt(S.chunks.length)}${vision ? " (com imagem)" : ""}`;
-  const tick = setInterval(() => {
-    const now = Date.now(), el = Math.round((now - t0) / 1000);
-    const t = `${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}`;
-    let phase;
-    if (got) phase = `a receber a tradução (${fmt(got)} caracteres)`;
-    else if (el < 15) phase = "pedido enviado, à espera da resposta";
-    else phase = engine() === "claude" && !S.everGot
-      ? "ainda sem resposta. Se o Claude mostrou um pedido de permissão para esta página, aceita-o"
-      : "o modelo ainda está a preparar a resposta";
-    setState("run", title, `${unitLbl(c.p1, c.p2)} · ${t} · ${phase}`);
-    const silent = now - lastText;
-    if (silent > (got ? 120000 : 300000)){ timedOut = true; local.abort(); }
-  }, 1000);
+  const watch = setInterval(() => { if (Date.now() - lastText > (a.got ? 120000 : 300000)){ timedOut = true; local.abort(); } }, 2000);
   try {
     const opts = { signal: local.signal, onText: ({ text }) => {
-      lastText = Date.now(); got = text.length; S.everGot = true;
+      lastText = Date.now(); a.got = text.length; S.everGot = true;
       const shown = text.split(TERMS_MARK)[0];
       live.textContent = shown.slice(-600);
-      const ta = document.getElementById("ta-" + i); if (ta) ta.value = shown;
+      const ta = document.getElementById("ta-" + idx()); if (ta) ta.value = shown;
     } };
     if (images) opts.images = images;
-    const r = await llm(vision ? buildVisionPrompt(i) : buildPrompt(i), opts);
+    const i0 = idx();
+    const r = await llm(vision ? buildVisionPrompt(i0) : buildPrompt(i0), opts);
     let text = r.text || "";
     const k = text.lastIndexOf(TERMS_MARK);
     let newTerms = 0;
@@ -1305,23 +1343,27 @@ async function translateOne(i, signal){
     if (r.truncated){ c.status = "cut"; c.err = "A resposta foi cortada a meio porque o bloco é grande demais."; }
     else if (!c.out){ c.status = "error"; c.err = "A resposta veio vazia."; }
     else c.status = "done";
-    S.times.push(Date.now() - t0); if (S.times.length > 10) S.times.shift(); S.everGot = true;
+    const dt = Date.now() - t0;
+    S.times.push(dt); if (S.times.length > 12) S.times.shift(); S.everGot = true;
+    addLog(`bloco ${idx() + 1}${vision ? " (imagem)" : ""}: ${c.status === "done" ? "traduzido" : c.status} em ${secs(dt)}`);
     if (newTerms) S.newTermsSession = (S.newTermsSession || 0) + newTerms;
     return c.status;
   } catch (e) {
     c.status = prevStatus; c.err = prevErr;
-    if (timedOut && !(signal && signal.aborted)){ const te = new Error(got ? "a resposta parou a meio" : "sem resposta durante 5 minutos"); te.code = "timeout"; throw te; }
+    if (timedOut && !(signal && signal.aborted)){ const te = new Error(a.got ? "a resposta parou a meio" : "sem resposta durante 5 minutos"); te.code = "timeout"; throw te; }
     throw e;
   } finally {
-    clearInterval(tick);
+    clearInterval(watch);
+    S.active.delete(c);
     if (signal) signal.removeEventListener("abort", onOuter);
-    live.textContent = "";
-    renderRow(i); updateProgress(); saveChunk(i); saveMetaSoon();
+    if (!S.active.size) live.textContent = "";
+    const i = idx(); if (i >= 0){ renderRow(i); saveChunk(i); }
+    updateProgress(); saveMetaSoon();
   }
 }
-function splitInPlace(i){
-  const c = S.chunks[i];
-  if (c.type === "vision") return false;
+function splitInPlace(c){
+  const i = S.chunks.indexOf(c);
+  if (i < 0 || c.type === "vision") return false;
   let parts = c.src.split(/\n\n+/);
   if (parts.length < 2) parts = splitLong(c.src, Math.ceil(c.src.length / 2));
   if (parts.length < 2) return false;
@@ -1351,17 +1393,42 @@ function sleepCancellable(ms, title, why){
   });
 }
 $("#btnNow").onclick = () => { if (S.wait) S.wait.done(true); };
+/* espera simples cancelável por Pausar, sem ocupar o painel */
+function quietSleep(ms){
+  return new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (S.stopReq || Date.now() - t0 >= ms){ clearInterval(iv); res(!S.stopReq); } }, 500); });
+}
 
 function describeError(e, where, prefix){
   const code = e && e.code, m = (e && e.message) || String(e);
   if (isAbort(e)) { msg(where, "info", "Em pausa."); return; }
-  if (code === "rate_limited") msg(where, "warn", prefix + " Atingiste o limite de uso do teu plano por agora. Tenta mais tarde.");
+  if (code === "rate_limited") msg(where, "warn", prefix + (engine() === "gemini" ? " O Gemini atingiu o limite por agora. Tenta daqui a pouco." : " Atingiste o limite de uso do teu plano por agora. Tenta mais tarde."));
   else if (code === "not_granted") msg(where, "bad", prefix + " A página não tem autorização para usar o Claude. Quando aparecer o pedido de permissão, aceita-o.");
   else msg(where, "bad", prefix + " " + m);
 }
 function nextPending(mode){
-  return S.chunks.findIndex(c => c.status === "pending" && (!usesVision(c) || S.pdfDoc || S.imgOK === false) && (mode !== "sampleVis" || usesVision(c)));
+  return S.chunks.findIndex(c => c.status === "pending" && !c.claimed && (!usesVision(c) || S.pdfDoc || S.imgOK === false) && (mode !== "sampleVis" || usesVision(c)));
 }
+const GEM_WAITS = [20, 60, 180, 600, 1800]; // segundos, quando o Gemini não diz quanto esperar
+function rateWait(e){
+  if (engine() === "gemini"){
+    if (e.daily) return { ms: 30 * 60000, why: "A quota diária grátis do Gemini acabou; renova por volta das 8h em Portugal. O progresso está guardado." };
+    if (e.retryMs && e.retryMs < 10 * 60000) return { ms: e.retryMs, why: "O Gemini pediu uma pausa curta (limite de pedidos por minuto)." };
+    const sec = GEM_WAITS[Math.min(S.waitLevel, GEM_WAITS.length - 1)];
+    return { ms: sec * 1000, why: "O Gemini atingiu o limite por agora; o progresso está guardado." };
+  }
+  const mins = WAIT_STEPS[Math.min(S.waitLevel, WAIT_STEPS.length - 1)];
+  return { ms: mins * 60000, why: "O limite de uso do teu plano acabou por agora; o progresso está guardado." };
+}
+/* pausa partilhada por todos os pedidos em paralelo */
+function sharedPause(ms, title, why){
+  if (S.pausePromise) return S.pausePromise;
+  S.waitLevel++;
+  addLog(`${title}: ${secs(ms)}`);
+  S.pausePromise = sleepCancellable(ms, title, why).then(v => { S.pausePromise = null; if (!v) S.stopReq = true; return v; });
+  return S.pausePromise;
+}
+const concurrency = () => Math.max(1, +$("#parallel").value || 1);
+
 async function runQueue(mode){
   if (S.running || !engineReady()) return;
   if (S.chunks.some(usesVision)) await imagesAllowed();
@@ -1375,62 +1442,75 @@ async function runQueue(mode){
     msg("#s3Msg", "warn", "Ainda não tens glossário. Num livro grande, sem ele os nomes e termos podem variar. Carrega outra vez em Traduzir tudo para avançar mesmo assim.");
     return;
   }
-  S.running = true; S.stopReq = false; S.sessionDone = 0; S.newTermsSession = 0; S.waitLevel = 0; S.sampleIndex = null;
-  msg("#s3Msg", "", ""); updateButtons(); updatePipeline(); wakeOn();
+  S.running = true; S.stopReq = false; S.sessionDone = 0; S.newTermsSession = 0; S.waitLevel = 0; S.sampleIndex = null; S.fatal = null; S.pausePromise = null;
+  S.ctrl = new AbortController(); S.sessionT0 = Date.now();
+  msg("#s3Msg", "", ""); updateButtons(); updatePipeline(); wakeOn(); startTicker();
   const limit = mode === "all" ? (+$("#batch").value || Infinity) : 1;
-  let fails = 0, reason = "end";
-  while (true){
-    if (S.stopReq){ reason = "stop"; break; }
-    const i = nextPending(mode);
-    if (i < 0){ reason = "end"; break; }
-    if (S.sessionDone >= limit){ reason = "batch"; break; }
-    S.ctrl = new AbortController();
-    try {
-      const res = await translateOne(i, S.ctrl.signal);
-      fails = 0; S.waitLevel = 0;
-      if (res === "cut"){ if (splitInPlace(i)) continue; }
-      S.sessionDone++;
-      if (mode !== "all") S.sampleIndex = i;
-    } catch (e) {
-      if (isAbort(e) || S.stopReq){ reason = "stop"; break; }
-      if (e && e.code === "not_granted"){ reason = "denied"; break; }
-      if (e && (e.code === "need_pdf" || e.code === "no_images")){ S.imgOK = e.code === "no_images" ? false : S.imgOK; msg("#s3Msg", "warn", e.message + " Continuo com os blocos de texto."); continue; }
-      if (e && e.code === "bad_key"){ reason = "badkey"; S.lastErr = e.message; break; }
-      if (e && e.code === "refused"){ const c = S.chunks[i]; c.status = "error"; c.err = e.message; renderRow(i); saveChunk(i); continue; }
-      if (e && e.code === "rate_limited"){
-        if (!$("#autoWait").checked){ reason = "limit"; break; }
-        let ms, why;
-        if (engine() === "gemini" && e.retryMs && !e.daily && e.retryMs < 10 * 60000){ ms = e.retryMs; why = "O Gemini pediu uma pausa curta (limite por minuto)."; }
-        else { const mins = WAIT_STEPS[Math.min(S.waitLevel, WAIT_STEPS.length - 1)]; S.waitLevel++; ms = mins * 60000;
-          why = engine() === "gemini" ? (e.daily ? "A quota diária grátis do Gemini acabou; renova por volta das 8h em Portugal. O progresso está guardado." : "O Gemini atingiu o limite; o progresso está guardado.") : "O limite de uso do teu plano acabou por agora; o progresso está guardado."; }
-        const go = await sleepCancellable(ms, "À espera de mais limite", why);
-        if (!go || S.stopReq){ reason = "stop"; break; }
-        continue;
-      }
-      fails++;
-      if (fails >= 3){
-        const c = S.chunks[i]; c.status = "error"; c.err = "Falhou 3 vezes: " + ((e && e.message) || "erro desconhecido") + ". Tenta retraduzir mais tarde.";
-        renderRow(i); saveChunk(i); fails = 0; continue;
-      }
-      const go = await sleepCancellable(fails === 1 ? 20000 : 90000, "Erro temporário", `O pedido do bloco ${i + 1} falhou (${(e && e.message) || "sem detalhe"}).`);
-      if (!go || S.stopReq){ reason = "stop"; break; }
+  const workers = mode === "all" ? concurrency() : 1;
+  addLog(`início: ${workers} pedido(s) em simultâneo, motor ${engine() === "gemini" ? "Gemini (" + GEM.model + ")" : "Claude"}`);
+  let inflight = 0, batchHit = false;
+  const worker = async () => {
+    for (;;){
+      if (S.stopReq || S.fatal) return;
+      if (S.pausePromise){ const go = await S.pausePromise; if (!go || S.stopReq) return; }
+      if (S.sessionDone + inflight >= limit){ batchHit = S.sessionDone >= limit || batchHit; return; }
+      const i = nextPending(mode);
+      if (i < 0) return;
+      const c = S.chunks[i];
+      c.claimed = true; inflight++;
+      try {
+        const res = await translateOne(c, S.ctrl.signal);
+        S.waitLevel = 0; c.fails = 0;
+        if (res === "cut" && splitInPlace(c)) { addLog("bloco grande demais: dividido em dois"); continue; }
+        S.sessionDone++;
+        if (mode !== "all") S.sampleIndex = S.chunks.indexOf(c);
+        if (S.sessionDone >= limit) batchHit = true;
+      } catch (e) {
+        if (isAbort(e) || S.stopReq) return;
+        if (e && e.code === "not_granted"){ S.fatal = "denied"; S.ctrl.abort(); return; }
+        if (e && e.code === "bad_key"){ S.fatal = "badkey"; S.lastErr = e.message; S.ctrl.abort(); return; }
+        if (e && (e.code === "need_pdf" || e.code === "no_images")){ S.imgOK = e.code === "no_images" ? false : S.imgOK; msg("#s3Msg", "warn", e.message + " Continuo com os blocos de texto."); continue; }
+        if (e && e.code === "refused"){ c.status = "error"; c.err = e.message; addLog(`bloco ${S.chunks.indexOf(c) + 1}: recusado`); renderRow(S.chunks.indexOf(c)); saveChunk(S.chunks.indexOf(c)); continue; }
+        if (e && e.code === "rate_limited"){
+          if (!$("#autoWait").checked){ S.fatal = "limit"; S.ctrl.abort(); return; }
+          const w = rateWait(e);
+          const go = await sharedPause(w.ms, "À espera de mais limite", w.why);
+          if (!go || S.stopReq) return;
+          continue;
+        }
+        c.fails = (c.fails || 0) + 1;
+        addLog(`bloco ${S.chunks.indexOf(c) + 1}: falhou (${(e && e.message) || "sem detalhe"}), tentativa ${c.fails} de 3`);
+        if (c.fails >= 3){
+          c.status = "error"; c.err = "Falhou 3 vezes: " + ((e && e.message) || "erro desconhecido") + ". Tenta retraduzir mais tarde.";
+          renderRow(S.chunks.indexOf(c)); saveChunk(S.chunks.indexOf(c)); c.fails = 0; continue;
+        }
+        if (!(await quietSleep(c.fails === 1 ? 15000 : 60000))) return;
+      } finally { c.claimed = false; inflight--; }
     }
-  }
+  };
+  const starts = [];
+  for (let w = 0; w < workers; w++){ starts.push(worker()); if (w < workers - 1) await sleep(1500); }
+  await Promise.all(starts);
+  stopTicker();
+  let reason = S.fatal || (S.stopReq ? "stop" : (batchHit && mode === "all" && S.chunks.some(c => c.status === "pending") ? "batch" : (mode !== "all" ? "batch" : "end")));
   S.running = false; S.ctrl = null; S.current = -1; wakeOff();
   await saveMeta(); renderBooks(); updateButtons(); updatePipeline();
+  const mins = (Date.now() - S.sessionT0) / 60000;
+  if (S.sessionDone) addLog(`fim da sessão: ${S.sessionDone} blocos em ${mins.toFixed(1)} min`);
   const left = S.chunks.filter(c => c.status === "pending").length;
   const visLeft = S.chunks.filter(c => c.status === "pending" && usesVision(c)).length;
   const probs = S.chunks.filter(c => c.status === "error" || c.status === "cut").length;
   const terms = S.newTermsSession ? ` Entraram ${S.newTermsSession} termos novos no glossário.` : "";
   if (reason === "badkey") setState("error", "Chave do Gemini recusada", (S.lastErr || "") + " Confirma a chave na etapa 0.");
   else if (reason === "denied") setState("error", "Sem autorização", "A página não pode usar o Claude. Aceita o pedido de permissão e tenta de novo.");
-  else if (reason === "limit") setState("wait", "Limite atingido", "O limite do teu plano acabou por agora. O progresso está guardado: carrega em Continuar mais tarde.");
+  else if (reason === "limit") setState("wait", "Limite atingido", "O limite acabou por agora. O progresso está guardado: carrega em Continuar mais tarde.");
   else if (reason === "stop") setState("idle", "Em pausa", `${fmt(S.sessionDone)} blocos feitos nesta sessão. Carrega em Continuar quando quiseres.${terms}`);
   else if (mode !== "all" && S.sampleIndex != null) setState("idle", "Amostra pronta", `Vê o bloco ${S.sampleIndex + 1} na etapa 4. Se estiver bem, carrega em Traduzir tudo; se não, ajusta o glossário ou o estilo e retraduz.${terms}`);
   else if (reason === "batch") setState("idle", "Lote terminado", `Traduzi ${fmt(S.sessionDone)} blocos, como pediste. Faltam ${fmt(left)}.${terms}`);
   else if (left === 0 && probs === 0) setState("done", "Livro traduzido", `Todos os ${fmt(S.chunks.length)} blocos estão prontos. Revê e descarrega na etapa 4.`);
   else if (visLeft && visLeft === left && !S.pdfDoc) setState("idle", "Faltam as páginas com imagem", `${fmt(visLeft)} páginas precisam do PDF original: carrega o mesmo ficheiro na etapa 1 e carrega em Continuar.`);
-  else setState("error", "Terminado com problemas", `${fmt(probs)} bloco(s) precisam de atenção. Filtra por Com problemas na etapa 4.`);
+  else if (left === 0) setState("error", "Terminado com problemas", `${fmt(probs)} bloco(s) precisam de atenção. Filtra por Com problemas na etapa 4.`);
+  else setState("idle", "Em pausa", `Faltam ${fmt(left)} blocos. Carrega em Continuar.`);
   if (mode !== "all" && S.sampleIndex != null) goToBlock(S.sampleIndex);
 }
 $("#btnSample").onclick = () => runQueue("sample");
@@ -1442,12 +1522,13 @@ async function retranslate(i, withVision){
   if (S.running || !engineReady()) return;
   const c = S.chunks[i];
   if (withVision) c.vis = true;
-  S.running = true; S.ctrl = new AbortController(); updateButtons();
+  S.running = true; S.stopReq = false; S.ctrl = new AbortController(); updateButtons(); startTicker();
   try {
-    const res = await translateOne(i, S.ctrl.signal);
-    if (res === "cut" && splitInPlace(i)) msg("#s4Msg", "info", "O bloco era grande demais e foi dividido em dois. Traduz os novos blocos com Traduzir este ou Continuar.");
+    const res = await translateOne(c, S.ctrl.signal);
+    if (res === "cut" && splitInPlace(c)) msg("#s4Msg", "info", "O bloco era grande demais e foi dividido em dois. Traduz os novos blocos com Traduzir este ou Continuar.");
     else msg("#s4Msg", "", "");
   } catch (e) { describeError(e, "#s4Msg", `Não consegui retraduzir o bloco ${i + 1}.`); }
+  stopTicker();
   S.running = false; S.ctrl = null; S.current = -1; saveMeta(); updateButtons(); updatePipeline(); setIdleState();
 }
 
@@ -1566,7 +1647,7 @@ function updateProgress(){
   if (S.times.length && n){
     const avg = S.times.reduce((a, b) => a + b, 0) / S.times.length;
     const left = S.chunks.filter(c => c.status === "pending" || c.status === "working").length;
-    const min = Math.round(avg * left / 60000);
+    const min = Math.round(avg * left / 60000 / (S.running ? Math.max(1, Math.min(concurrency(), left)) : concurrency()));
     const h = Math.floor(min / 60), m = min % 60;
     $("#etaText").textContent = left ? `faltam cerca de ${h ? h + " h " : ""}${m} min de tradução, sem contar esperas pelo limite` : "";
   } else $("#etaText").textContent = "";
