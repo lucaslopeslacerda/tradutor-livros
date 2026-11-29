@@ -210,6 +210,11 @@ function painel(l) {
       ${i.n_marcadores ? `<li>${i.n_marcadores} marcadores (barra lateral) que vão ser traduzidos.</li>` : ""}</ul>
       ${i.mapa_incerto && i.n_entradas ? `<div class="aviso warn">Não consegui confirmar a que página do PDF corresponde cada número do índice. As ligações do índice podem ficar desviadas.</div>` : ""}
       ${i.sem_texto > 2 ? `<div class="aviso warn">${i.sem_texto} das primeiras páginas parecem digitalizadas (sem texto). Essas páginas não são traduzidas; no fim recebem OCR para poderes pesquisar.</div>` : ""}
+      <h3 style="margin-top:16px">Limpar o livro (opcional)</h3>
+      <p class="muted" style="font-size:13px;margin:0 0 6px">Apaga um texto que se repete nas páginas, como uma marca de água ou um endereço de site. Só tira as letras: não põe caixas brancas nem mexe em imagens.</p>
+      <div class="linha"><input id="lTexto" placeholder="#SAMBARILOVE" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text)">
+        <button class="btn" data-a="procurarTexto">Procurar</button><button class="btn" data-a="apagarTexto">Apagar de todas as páginas</button></div>
+      <p class="muted" id="lMsg" style="font-size:13px">${(l.limpezas || []).length ? "Já apagado: " + l.limpezas.map(esc).join(", ") : ""}</p>
       <h3 style="margin-top:16px">Divisão em partes</h3>
       <div class="linha"><label class="campo">Dividir<select id="dModo"><option value="capitulos" ${l.divisao.modo === "capitulos" ? "selected" : ""} ${i.capitulos.length ? "" : "disabled"}>Por capítulos</option><option value="blocos" ${l.divisao.modo === "blocos" ? "selected" : ""}>Em blocos de páginas</option></select></label>
       <label class="campo">Máx. de páginas por parte<input id="dMax" type="number" min="5" max="300" value="${l.divisao.max}" style="width:110px"></label>
@@ -298,6 +303,15 @@ async function acao(l, a, b) {
     else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, onde: $("#oOnde").value, glossario: $("#oGlos") ? $("#oGlos").checked : false});
     else if (a === "aprovarAmostra") await post(base + "/amostra", {acao: "aprovar"});
     else if (a === "refazerAmostra") await post(base + "/amostra", {acao: "refazer", servico: $("#rServ").value, via_indice: $("#rIdx").value});
+    else if (a === "procurarTexto" || a === "apagarTexto") {
+      const t = $("#lTexto").value.trim();
+      if (a === "apagarTexto" && !confirm(`Apagar «${t}» de todas as páginas? (fica uma cópia do original)`)) { b.disabled = false; return; }
+      const r = await post(base + "/apagar-texto", {texto: t, aplicar: a === "apagarTexto"});
+      const msg = r.total ? `${a === "apagarTexto" ? "Apagado" : "Encontrado"} ${r.total} vezes em ${r.n_paginas} páginas (${r.paginas.slice(0, 12).join(", ")}${r.n_paginas > 12 ? "…" : ""}).` : "Não encontrei esse texto.";
+      b.disabled = false;
+      if (a === "procurarTexto") { $("#lMsg").textContent = msg; return; }
+      alert(msg);
+    }
     else if (a === "retomarJa") await post(base + "/acao", {acao: "retomar_ja"});
     else if (a === "pausar") await post(base + "/acao", {acao: "pausar"});
     else if (a === "continuar") await post(base + "/acao", {acao: "continuar", via_indice: $("#eIdx") ? $("#eIdx").value : undefined});

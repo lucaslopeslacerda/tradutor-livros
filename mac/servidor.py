@@ -39,7 +39,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.9"
+VERSAO = "2026-11-29.10"
 COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
@@ -504,6 +504,29 @@ async def redividir(lid: str, req: Request):
         e["divisao"] = {"modo": "capitulos" if caps else "blocos", "max": mx, "blocos": bl}
         gravar(e)
     return resumo(e)
+
+
+@app.post("/api/livros/{lid}/apagar-texto")
+async def apagar_texto(lid: str, req: Request):
+    """Limpar o livro antes de traduzir: procurar ou apagar um texto (marca de água) em todas as páginas."""
+    b = await req.json()
+    with trinco:
+        e = ler(lid)
+        if e["fase"] != "analisado":
+            raise HTTPException(409, "Só dá para limpar o livro antes de começar.")
+        d = pasta_livro(lid)
+        aplicar = bool(b.get("aplicar"))
+        if aplicar and not (d / "original-sem-limpeza.pdf").exists():
+            shutil.copyfile(d / "original.pdf", d / "original-sem-limpeza.pdf")
+        try:
+            r = livro.apagar_texto(d / "original.pdf", str(b.get("texto", "")), aplicar)
+        except ValueError as err:
+            raise HTTPException(400, str(err))
+        if aplicar and r["total"]:
+            e.setdefault("limpezas", []).append(str(b.get("texto")))
+            registar(e, f"Apagado «{b.get('texto')}» em {r['n_paginas']} páginas ({r['total']} vezes).")
+            gravar(e)
+    return r
 
 
 @app.post("/api/livros/{lid}/comecar")

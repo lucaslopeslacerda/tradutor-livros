@@ -503,6 +503,36 @@ def reescrever_indice(page: pymupdf.Page, entradas: list[dict], traducoes: dict[
         _escrever(page, (x_num, base), num, neg, tam)
 
 
+# ----------------------------------------------------------------------------- limpar
+def apagar_texto(caminho: Path, termo: str, aplicar: bool = False) -> dict:
+    """Procura (e, se aplicar=True, apaga) um texto em todas as páginas — por ex. uma marca de água.
+    Só tira as letras: não desenha caixas brancas nem mexe em imagens ou linhas (a capa fica intacta)."""
+    termo = termo.strip()
+    if len(termo) < 3:
+        raise ValueError("Escreve pelo menos 3 letras.")
+    doc = pymupdf.open(caminho)
+    total, paginas = 0, []
+    for pg in doc:
+        rs = pg.search_for(termo)
+        if not rs:
+            continue
+        total += len(rs)
+        paginas.append(pg.number + 1)
+        if aplicar:
+            for r in rs:
+                pg.add_redact_annot(r, fill=None)
+            pg.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                                text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+    if aplicar and total:
+        tmp = Path(str(caminho) + ".tmp")
+        doc.save(tmp, garbage=3, deflate=True)
+        doc.close()
+        tmp.replace(caminho)
+    else:
+        doc.close()
+    return {"total": total, "paginas": paginas[:30], "n_paginas": len(paginas)}
+
+
 # ----------------------------------------------------------------------------- unir, OCR, ligações
 def unir(original: Path, partes: list[tuple[dict, Path | None]], destino: Path, entradas: list[dict],
          traducoes: dict[str, str]) -> list[str]:

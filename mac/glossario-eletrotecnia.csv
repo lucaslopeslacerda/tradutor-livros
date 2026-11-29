@@ -80,3 +80,60 @@ drain,dreno
 gate,porta
 ripple,ondulação
 output stage,andar de saída
+weighted summer,somador ponderado
+summer,somador
+body effect,efeito de corpo
+Early effect,efeito Early
+Miller effect,efeito Miller
+Miller's theorem,teorema de Miller
+bias point,ponto de polarização
+bias design,projeto de polarização
+biasing,polarização
+bias,polarização
+forward bias,polarização direta
+reverse bias,polarização inversa
+forward-bias region,região de polarização direta
+reverse-bias region,região de polarização inversa
+breakdown region,região de rutura
+breakdown,rutura
+pinch-off,estrangulamento
+channel pinch-off,estrangulamento do canal
+difference amplifier,amplificador diferencial
+difference amplifiers,amplificadores diferenciais
+differential and common-mode signals,sinais diferenciais e de modo comum
+common-gate,porta-comum
+common-source,fonte-comum
+common-drain,dreno-comum
+common-emitter,emissor-comum
+common-base,base-comum
+common-collector,coletor-comum
+source follower,seguidor de fonte
+emitter follower,seguidor de emissor
+transconductance,transcondutância
+folded cascode,cascode dobrado
+cascode,cascode
+crossover distortion,distorção de cruzamento
+tuned amplifier,amplificador sintonizado
+tuned amplifiers,amplificadores sintonizados
+switched-capacitor,condensadores comutados
+Schmitt trigger,Schmitt trigger
+flip-flop,flip-flop
+flip-flops,flip-flops
+latch,latch
+pass-transistor,transístor de passagem
+pull-up network,rede pull-up
+pull-down network,rede pull-down
+noise margins,margens de ruído
+fan-out,fan-out
+fan-in,fan-in
+sense amplifier,amplificador de leitura
+full-power bandwidth,largura de banda de potência máxima
+instrumentation amplifier,amplificador de instrumentação
+level shifter,deslocador de nível
+voltage transfer characteristic,característica de transferência de tensão
+depletion region,região de depleção
+depletion capacitance,capacidade de depleção
+diffusion capacitance,capacidade de difusão
+drift current,corrente de deriva
+diffusion current,corrente de difusão
+heat sink,dissipador de calor

@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +28,54 @@ SERVICOS = {
     "gemini": ("--gemini", "--gemini-api-key"),
     "deepseek": ("--deepseek", "--deepseek-api-key"),
 }
+
+
+# O Google e o Bing não usam o glossário do motor. Este remendo troca os termos do glossário
+# ANTES de enviar o texto (ex.: «weighted summer» → «somador ponderado»), e o tradutor mantém-nos.
+# Vai num sitecustomize.py para valer também nos processos que o motor lança.
+REMENDO = r'''
+import csv, os, re
+_f = os.environ.get("TRADUTOR_GLOSSARIO_GOOGLE")
+if _f and os.path.exists(_f):
+    try:
+        with open(_f, encoding="utf-8") as fh:
+            _pares = [(r["source"].strip(), r["target"].strip()) for r in csv.DictReader(fh) if r.get("source") and r.get("target")]
+        _pares.sort(key=lambda x: -len(x[0]))
+        _re = [(re.compile(r"(?<![\w-])" + re.escape(a) + r"(?![\w-])", re.I), b) for a, b in _pares]
+
+        def _aplicar(texto):
+            if not isinstance(texto, str):
+                return texto
+            for padrao, novo in _re:
+                texto = padrao.sub(lambda m, n=novo: (n[:1].upper() + n[1:]) if m.group(0)[:1].isupper() else n, texto)
+            return texto
+
+        def _remendar(mod, classe):
+            try:
+                m = __import__(mod, fromlist=[classe])
+                c = getattr(m, classe)
+                if not getattr(c, "_glossario", False):
+                    antigo = c.do_translate
+                    c.do_translate = lambda self, text, *a, **k: antigo(self, _aplicar(text), *a, **k)
+                    c._glossario = True
+            except Exception:
+                pass
+
+        _remendar("pdf2zh_next.translator.translator_impl.google", "GoogleTranslator")
+        _remendar("pdf2zh_next.translator.translator_impl.bing", "BingTranslator")
+    except Exception:
+        pass
+'''
+
+
+def preparar_glossario_google(glossario: str) -> None:
+    import tempfile
+    pasta = Path(tempfile.gettempdir()) / "tradutor-glossario"
+    pasta.mkdir(exist_ok=True)
+    (pasta / "sitecustomize.py").write_text(REMENDO)
+    os.environ["TRADUTOR_GLOSSARIO_GOOGLE"] = str(Path(glossario).resolve())
+    os.environ["PYTHONPATH"] = str(pasta) + os.pathsep + os.environ.get("PYTHONPATH", "")
+    exec(compile(REMENDO, "remendo", "exec"), {})  # também neste processo
 
 
 def argumentos(a) -> list[str]:
@@ -103,6 +152,8 @@ def main():
               split=s.pdf.split_short_lines, dual=not s.pdf.no_dual)
         return 0
     logging.basicConfig(level=logging.WARNING)
+    if a.servico in ("google", "bing") and a.glossario and Path(a.glossario).exists():
+        preparar_glossario_google(a.glossario)
     try:
         return asyncio.run(correr(args, a.entrada))
     except Exception as e:  # noqa: BLE001
