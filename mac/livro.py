@@ -389,7 +389,8 @@ def _motor(textos: list[str], servico: str, lang_in: str, lang_out: str, glossar
     out = []
     for k in range(0, len(textos), 40):
         lote = textos[k:k + 40]
-        if hasattr(tr, "do_llm_translate"):
+        # o SiliconFlowFree grátis só aceita o pedido normal do motor (um texto de cada vez): sem lotes
+        if servico != "siliconflowfree" and hasattr(tr, "do_llm_translate"):
             prompt = (f"Translate each numbered line (titles from a technical book's table of contents) from {lang_in} "
                       f"into {idioma}. Keep the numbering, one line per title, same count ({len(lote)} lines). "
                       "Output ONLY the numbered translated lines." + (f" Use these terms: {gl}." if gl else "") + "\n\n"
@@ -406,7 +407,8 @@ def _motor(textos: list[str], servico: str, lang_in: str, lang_out: str, glossar
                     continue
             except Exception:  # noqa: BLE001 — o serviço pode recusar o lote; tenta um a um
                 pass
-        out += [tr.translate(t) for t in lote]  # um a um, como o próprio motor faz
+        with ThreadPoolExecutor(4) as ex:  # um a um, como o próprio motor faz
+            out += list(ex.map(tr.translate, lote))
     return out
 
 
