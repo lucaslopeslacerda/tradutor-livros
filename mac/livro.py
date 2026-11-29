@@ -276,10 +276,22 @@ def extrair(original: Path, inicio: int, fim: int, destino: Path) -> None:
 UA = {"User-Agent": "Mozilla/4.0 (compatible;MSIE 6.0;Windows NT 5.1;SV1;.NET CLR 1.1.4322;.NET CLR 2.0.50727;.NET CLR 3.0.04506.30)"}
 
 
+class Bloqueado(RuntimeError):
+    """O Google recusou pedidos (429): bloqueio temporário por excesso de pedidos."""
+
+
 def _google(texto: str, lang_in: str, lang_out: str) -> str:
+    import time
+
     import requests
-    r = requests.get("https://translate.google.com/m", params={"tl": lang_out, "sl": lang_in, "q": texto[:4900]},
-                     headers=UA, timeout=30)
+    for tentativa in range(4):
+        r = requests.get("https://translate.google.com/m", params={"tl": lang_out, "sl": lang_in, "q": texto[:4900]},
+                         headers=UA, timeout=30)
+        if r.status_code != 429 and "/sorry/" not in r.url:
+            break
+        time.sleep(4 * (tentativa + 1))
+    else:
+        raise Bloqueado("O Google Tradutor bloqueou temporariamente os pedidos deste computador (demasiados pedidos).")
     r.raise_for_status()
     m = re.findall(r'(?s)class="(?:t0|result-container)">(.*?)<', r.text)
     if not m:
@@ -326,13 +338,63 @@ def traduzir_textos(textos: list[str], via: str, lang_in: str, lang_out: str, ch
         trad = []
         for k in range(0, len(unicos), 80):
             trad += _gemini(unicos[k:k + 80], lang_in, lang_out, chave_gemini, modelo_gemini, glossario or [])
-    else:
-        with ThreadPoolExecutor(4) as ex:
-            trad = list(ex.map(lambda t: _google(t, lang_in, lang_out), unicos))
+    elif via == "google":
+        import time
+        trad = []
+        for t in unicos:  # um de cada vez e com pausa, para o Google não bloquear
+            trad.append(_google(t, lang_in, lang_out))
+            time.sleep(0.35)
         for a, b in (glossario or []):  # o Google não conhece o glossário: corrige os termos que ficaram em inglês
             trad = [re.sub(rf"\b{re.escape(a)}\b", b, t, flags=re.I) for t in trad]
+    else:  # siliconflowfree (ou outro serviço do motor)
+        trad = _motor(unicos, via, lang_in, lang_out, glossario or [])
     d = dict(zip(unicos, trad))
     return [d.get(t, t) for t in textos]
+
+
+def _motor(textos: list[str], servico: str, lang_in: str, lang_out: str, glossario) -> list[str]:
+    """Traduz com um serviço do próprio PDFMathTranslate-next (ex.: SiliconFlowFree, grátis e sem chave).
+    Manda os títulos em lotes numerados, para fazer poucos pedidos."""
+    import sys as _sys
+
+    from pdf2zh_next.config import ConfigManager
+    from pdf2zh_next.translator import get_translator
+    import tempfile
+    falso = Path(tempfile.gettempdir()) / "tradutor-titulos.pdf"
+    if not falso.exists():
+        d = pymupdf.open()
+        d.new_page()
+        d.save(falso)
+    antigo = _sys.argv
+    _sys.argv = ["pdf2zh_next", str(falso), f"--{servico}", "--lang-in", lang_in, "--lang-out", lang_out]
+    try:
+        tr = get_translator(ConfigManager().initialize_config())
+    finally:
+        _sys.argv = antigo
+    gl = "; ".join(f"{a} = {b}" for a, b in glossario[:80])
+    idioma = "European Portuguese (Portugal)" if lang_out.startswith("pt") else lang_out
+    out = []
+    for k in range(0, len(textos), 40):
+        lote = textos[k:k + 40]
+        if hasattr(tr, "do_llm_translate"):
+            prompt = (f"Translate each numbered line (titles from a technical book's table of contents) from {lang_in} "
+                      f"into {idioma}. Keep the numbering, one line per title, same count ({len(lote)} lines). "
+                      "Output ONLY the numbered translated lines." + (f" Use these terms: {gl}." if gl else "") + "\n\n"
+                      + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(lote)))
+            try:
+                resp = tr.do_llm_translate(prompt)
+                linhas = {}
+                for l in str(resp).splitlines():
+                    m = re.match(r"\s*(\d+)[.)]\s*(.+)", l)
+                    if m:
+                        linhas[int(m.group(1))] = m.group(2).strip()
+                if all(i + 1 in linhas for i in range(len(lote))):
+                    out += [linhas[i + 1] for i in range(len(lote))]
+                    continue
+            except NotImplementedError:
+                pass
+        out += [tr.translate(t) for t in lote]  # um a um, se o lote falhar
+    return out
 
 
 # ----------------------------------------------------------------------------- reescrever o índice

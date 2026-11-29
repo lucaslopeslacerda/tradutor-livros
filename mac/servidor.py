@@ -128,10 +128,17 @@ def passo_indice(e: dict) -> None:
     ents = e["info"]["entradas"]
     titulos = list(dict.fromkeys(x["titulo"] for x in ents))
     esquema = list(dict.fromkeys(t for _, t, _ in e["info"]["esquema"]))
+    nomes = {"gemini": "o Gemini", "google": "o Google Tradutor", "siliconflowfree": "o SiliconFlowFree"}
     registar(e, f"A traduzir o índice ({len(titulos)} linhas) e {len(esquema)} marcadores com "
-                f"{'o Gemini' if e['opcoes']['via_indice'] == 'gemini' else 'o Google Tradutor'}.")
+                f"{nomes.get(e['opcoes']['via_indice'], e['opcoes']['via_indice'])}.")
     gravar(e)
-    tr = traduzir_titulos(e, titulos + esquema)
+    try:
+        tr = traduzir_titulos(e, titulos + esquema)
+    except livro.Bloqueado:
+        registar(e, "O Google bloqueou os pedidos por agora: uso o SiliconFlowFree (grátis) para o índice.")
+        e["opcoes"]["via_indice"] = "siliconflowfree"
+        gravar(e)
+        tr = traduzir_titulos(e, titulos + esquema)
     e["trad_indice"] = dict(zip(titulos, tr[:len(titulos)]))
     e["trad_esquema"] = dict(zip(esquema, tr[len(titulos):]))
     registar(e, "Índice traduzido.")
@@ -493,6 +500,8 @@ async def acao(lid: str, req: Request):
             e["pausar"] = True
             registar(e, "Pausa pedida: termina a parte atual e para.")
         elif a == "continuar" and e["fase"] in ("pausa", "erro"):
+            if b.get("via_indice") in ("google", "gemini", "siliconflowfree"):
+                e["opcoes"]["via_indice"] = b["via_indice"]
             anterior = e.pop("fase_erro", None) if e["fase"] == "erro" else None
             e["fase"] = anterior or "traduzir"
             e["pausar"] = False

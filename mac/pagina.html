@@ -192,7 +192,8 @@ function linhaParte(l, p) {
 
 function opcoesServico(sel) { return Object.entries(SERVICOS).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join(""); }
 function opcoesLingua(sel) { return Object.entries(LINGUAS).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join(""); }
-function opcoesIndice(sel) { return `<option value="google" ${sel === "google" ? "selected" : ""}>Google Tradutor (grátis)</option><option value="gemini" ${sel === "gemini" ? "selected" : ""}>Gemini (chave grátis)</option>`; }
+function opcoesIndice(sel) { return [["google","Google Tradutor (grátis)"],["siliconflowfree","SiliconFlowFree (grátis, sem chave)"],["gemini","Gemini (chave grátis)"]]
+  .map(([k, v]) => `<option value="${k}" ${sel === k ? "selected" : ""}>${v}</option>`).join(""); }
 
 function painel(l) {
   const i = l.info, o = l.opcoes, f = l.fase, p1 = l.splits[0];
@@ -260,7 +261,9 @@ function painel(l) {
       <div class="linha"><a class="btn primary" href="/api/livros/${l.id}/pdf/final" target="_blank">📖 Abrir o livro traduzido</a>
       <button class="btn" data-a="mostrar">Mostrar no Finder</button></div>`;
   }
-  if (f === "erro") return `<div class="aviso erro">${esc(l.erro)}</div><button class="btn primary" data-a="continuar">↻ Tentar de novo</button>`;
+  if (f === "erro") return `<div class="aviso erro">${esc(l.erro)}</div><div class="linha">
+      ${l.fase_erro === "indice" ? `<label class="campo">Índice traduzido por<select id="eIdx">${opcoesIndice(o.via_indice === "google" ? "siliconflowfree" : o.via_indice)}</select></label>` : ""}
+      <button class="btn primary" data-a="continuar" style="align-self:flex-end">↻ Tentar de novo</button></div>`;
   return "";
 }
 
@@ -278,7 +281,7 @@ async function acao(l, a, b) {
     else if (a === "aprovarAmostra") await post(base + "/amostra", {acao: "aprovar"});
     else if (a === "refazerAmostra") await post(base + "/amostra", {acao: "refazer", servico: $("#rServ").value, via_indice: $("#rIdx").value});
     else if (a === "pausar") await post(base + "/acao", {acao: "pausar"});
-    else if (a === "continuar") await post(base + "/acao", {acao: "continuar"});
+    else if (a === "continuar") await post(base + "/acao", {acao: "continuar", via_indice: $("#eIdx") ? $("#eIdx").value : undefined});
     else if (a === "repetir") await post(base + "/acao", {acao: "repetir_parte", n: +b.dataset.n});
     else if (a === "repetirFalhas") await post(base + "/acao", {acao: "repetir_falhas"});
     else if (a === "unirAssim") await post(base + "/acao", {acao: "unir_mesmo_assim"});
