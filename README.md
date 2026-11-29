@@ -71,4 +71,5 @@ Para publicar uma nova versão no Claude, envia os ficheiros de `app/` para o ar
 ## Última versão
 
 Versão atualizada e melhorada, introduza no terminal: echo 'alias tradutor="bash ~/.tradutor-livros/abrir.sh"' >> ~/.zshrc && source ~/.zshrc
+ou simplesmente tradutor
 
