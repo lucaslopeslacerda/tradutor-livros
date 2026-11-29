@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tradutor de Livros</title>
+<style>
+:root{--bg:#f4f5f7;--panel:#fff;--panel2:#f0f1f4;--line:#e2e4ea;--text:#1d1f24;--muted:#6b7080;--accent:#4f46e5;--accent-soft:#eceafe;
+  --ok:#16a34a;--ok-soft:#e5f6ea;--warn:#b45309;--warn-soft:#fdf0dc;--danger:#dc2626;--danger-soft:#fde8e8;--radius:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#15161a;--panel:#1d1f25;--panel2:#262830;--line:#30333c;--text:#eceef3;--muted:#9a9fae;
+  --accent:#8b85ff;--accent-soft:#2b2950;--ok-soft:#173523;--warn-soft:#3a2c15;--danger-soft:#3d1c1c}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;background:var(--bg);color:var(--text)}
+button,select,input{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;flex:1}
+.wrap{display:grid;grid-template-columns:280px 1fr;min-height:calc(100vh - 57px)}
+aside{border-right:1px solid var(--line);padding:16px;background:var(--panel)}
+main{padding:22px 26px;max-width:1100px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.danger{color:var(--danger)}
+.btn.small{padding:4px 9px;font-size:13px;border-radius:8px}
+.btn:disabled{opacity:.5;cursor:default}
+.livro{padding:10px 12px;border-radius:10px;cursor:pointer;margin-bottom:6px;border:1px solid transparent}
+.livro:hover{background:var(--panel2)}
+.livro.on{background:var(--accent-soft);border-color:var(--accent)}
+.livro b{display:block;font-size:14px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.livro small{color:var(--muted);font-size:12px}
+.bar{height:6px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--accent);transition:width .4s}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px}
+.card h2{margin:0 0 4px;font-size:22px}
+.card h3{margin:0 0 10px;font-size:16px}
+.muted{color:var(--muted)}
+.passos{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 18px}
+.passo{font-size:13px;padding:5px 11px;border-radius:99px;background:var(--panel2);color:var(--muted)}
+.passo.feito{background:var(--ok-soft);color:var(--ok)}
+.passo.atual{background:var(--accent);color:#fff;font-weight:600}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px;margin:12px 0}
+label.campo{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+label.campo select,label.campo input{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font-size:14px}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+.linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.aviso{border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0}
+.aviso.warn{background:var(--warn-soft);color:var(--warn)}
+.aviso.erro{background:var(--danger-soft);color:var(--danger)}
+.aviso.ok{background:var(--ok-soft);color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:600}
+td.t{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--panel2);color:var(--muted);white-space:nowrap}
+.chip.feito{background:var(--ok-soft);color:var(--ok)}
+.chip.erro{background:var(--danger-soft);color:var(--danger)}
+.chip.a-traduzir{background:var(--accent-soft);color:var(--accent)}
+.mini{width:90px}
+.visor{display:grid;grid-template-columns:minmax(240px,340px) 1fr;gap:14px;margin:12px 0}
+.visor img{width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+.visor iframe{width:100%;height:72vh;border:1px solid var(--line);border-radius:8px;background:#fff}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes r{to{transform:rotate(360deg)}}
+.vazio{border:2px dashed var(--line);border-radius:var(--radius);padding:40px;text-align:center;color:var(--muted)}
+.vazio.arrastar{border-color:var(--accent);background:var(--accent-soft)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
+pre.reg{font-size:12px;background:var(--panel2);padding:10px;border-radius:8px;max-height:220px;overflow:auto;white-space:pre-wrap}
+dialog{border:none;border-radius:16px;padding:0;background:var(--panel);color:var(--text);width:min(520px,calc(100vw - 24px));box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+.dlg{padding:18px 20px}
+@media (max-width:820px){.wrap{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--line)}.visor{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 Tradutor de Livros</h1>
+  <button class="btn" id="btDef">⚙ Definições</button>
+</header>
+<div class="wrap">
+  <aside>
+    <button class="btn primary" style="width:100%;margin-bottom:12px" id="btNovo">＋ Novo livro (PDF)</button>
+    <input type="file" id="fich" accept="application/pdf,.pdf" hidden>
+    <div id="lista"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<dialog id="dlgDef"><div class="dlg">
+  <h3 style="margin-top:0">Definições</h3>
+  <p class="muted" style="font-size:13px">As chaves ficam só neste Mac, em <span id="pastaCfg"></span>/config.json.</p>
+  <label class="campo">Chave do Gemini (grátis em aistudio.google.com/apikey)<input id="cGem" type="password" autocomplete="off" placeholder="AIza…"></label>
+  <label class="campo" style="margin-top:10px">Modelo do Gemini<input id="cGemMod" autocomplete="off" placeholder="gemini-3.8-flash"></label>
+  <label class="campo" style="margin-top:10px">Chave do DeepSeek (pago, barato)<input id="cDs" type="password" autocomplete="off" placeholder="sk-…"></label>
+  <p class="muted" style="font-size:12px">Deixa uma chave em branco para manter a que está guardada.</p>
+  <div class="linha" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="defFechar">Fechar</button><button class="btn primary" id="defGuardar">Guardar</button></div>
+</div></dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let livros = [], atual = localStorage.getItem("tl-atual") || "", cfg = {}, upload = null, ultimoHtml = "";
+
+const SERVICOS = {
+  siliconflowfree: "SiliconFlowFree — grátis, sem chave (recomendado)",
+  google: "Google Tradutor — grátis, sem chave",
+  bing: "Bing — grátis, sem chave",
+  gemini: "Gemini — chave grátis",
+  deepseek: "DeepSeek — pago, barato"
+};
+const LINGUAS = {en:"Inglês", es:"Espanhol", fr:"Francês", de:"Alemão", it:"Italiano", pt:"Português"};
+const FASES = [["analisado","Analisar"],["indice","Índice"],["amostra_pronta","1.ª parte"],["traduzir","Traduzir"],["unido","Unir"],["concluido","OCR e ligações"]];
+const ORDEM = {analisado:0, indice:1, amostra:2, amostra_pronta:2, traduzir:3, pausa:3, revisao:3, unir:4, unido:4, finalizar:5, concluido:6, erro:-1};
+const ATIVAS = ["indice","amostra","traduzir","unir","finalizar"];
+
+async function api(url, opt = {}) {
+  const r = await fetch(url, {headers: {"Content-Type": "application/json"}, ...opt});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || ("Erro " + r.status));
+  return d;
+}
+const post = (url, body = {}) => api(url, {method: "POST", body: JSON.stringify(body)});
+
+async function carregar() {
+  try { livros = await api("/api/livros"); } catch (e) { $("#main").innerHTML = `<div class="aviso erro">O servidor não responde. Abre outra vez o «Tradutor de Livros».</div>`; return; }
+  if (!livros.find(l => l.id === atual)) atual = livros[0]?.id || "";
+  desenhar();
+}
+
+function desenharLista() {
+  $("#lista").innerHTML = livros.map(l => `<div class="livro ${l.id === atual ? "on" : ""}" data-id="${l.id}">
+      <b title="${esc(l.info.titulo)}">${esc(l.info.titulo)}</b>
+      <small>${l.info.paginas} pág. · ${estadoCurto(l)}</small>
+      <div class="bar"><i style="width:${l.progresso}%"></i></div></div>`).join("")
+    || `<p class="muted" style="font-size:13px">Ainda sem livros.</p>`;
+  document.querySelectorAll(".livro").forEach(d => d.onclick = () => { atual = d.dataset.id; localStorage.setItem("tl-atual", atual); ultimoHtml = ""; desenhar(); });
+}
+function estadoCurto(l) {
+  return ({analisado:"por começar", indice:"a traduzir o índice", amostra:"a traduzir a 1.ª parte", amostra_pronta:"⚠ avalia a 1.ª parte",
+    traduzir:`a traduzir · ${l.progresso}%`, pausa:"em pausa", revisao:"⚠ partes com erro", unir:"a unir", unido:"⚠ aprova o livro",
+    finalizar:"OCR e ligações", concluido:"✓ concluído", erro:"erro"})[l.fase] || l.fase;
+}
+
+function tempo(s) {
+  if (s == null) return "";
+  if (s < 90) return `${s} s`;
+  const m = Math.round(s / 60); return m < 90 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function desenhar() {
+  desenharLista();
+  const l = livros.find(x => x.id === atual), M = $("#main");
+  if (!l) {
+    M.innerHTML = `<div class="vazio" id="zona"><h2 style="color:var(--text)">Traduz um livro em PDF</h2>
+      <p>Arrasta o PDF para aqui ou carrega em «Novo livro».<br>O livro é dividido por capítulos, o índice é traduzido à parte, avalias a 1.ª parte e depois o resto é traduzido parte a parte.</p>
+      <button class="btn primary" onclick="$('#fich').click()">Escolher PDF</button></div>${upload ? barraUpload() : ""}`;
+    ligarArrastar(); return;
+  }
+  const i = l.info, f = l.fase, o = ORDEM[f] ?? 0;
+  let h = `<div class="card"><div class="linha" style="align-items:flex-start">
+      <div style="flex:1;min-width:240px"><h2>${esc(i.titulo)}</h2>
+      <div class="muted">${i.autor ? esc(i.autor) + " · " : ""}${esc(l.ficheiro)} · ${i.paginas} páginas</div></div>
+      <a class="btn small" href="/api/livros/${l.id}/pdf/original" target="_blank">Original ↗</a>
+      <button class="btn small danger" data-a="apagar">Apagar</button></div>
+    <div class="passos" style="margin-top:12px">${FASES.map(([k, n], j) => `<span class="passo ${o > j ? "feito" : o === j ? "atual" : ""}">${j + 1}. ${n}</span>`).join("")}</div>
+    ${painel(l)}</div>`;
+  h += `<div class="card"><div class="linha" style="margin-bottom:8px"><h3 style="margin:0;flex:1">Partes (${l.splits.length})</h3>
+      ${l.eta && ["traduzir","pausa"].includes(f) ? `<span class="muted" style="font-size:13px">Falta cerca de ${tempo(l.eta)}</span>` : ""}</div>
+      <table><thead><tr><th>#</th><th>Capítulo</th><th>Páginas</th><th>Estado</th><th></th></tr></thead><tbody>
+      ${l.splits.map(p => linhaParte(l, p)).join("")}</tbody></table></div>`;
+  h += `<details class="card"><summary>Registo</summary><pre class="reg">${esc((l.registo || []).slice().reverse().join("\n"))}</pre></details>`;
+  if (h !== ultimoHtml) {
+    const foco = document.activeElement?.id, sel = {};
+    M.querySelectorAll("select,input").forEach(x => { if (x.id) sel[x.id] = x.type === "checkbox" ? x.checked : x.value; });
+    M.innerHTML = h; ultimoHtml = h;
+    Object.entries(sel).forEach(([k, v]) => { const x = document.getElementById(k); if (x) x.type === "checkbox" ? x.checked = v : x.value = v; });
+    if (foco && document.getElementById(foco)) document.getElementById(foco).focus();
+    ligar(l);
+  }
+}
+
+function linhaParte(l, p) {
+  const n = p.fim - p.inicio + 1;
+  const est = p.estado === "a traduzir" ? `<span class="chip a-traduzir">${p.pct || 0}%</span><div class="bar mini"><i style="width:${p.pct || 0}%"></i></div>`
+    : `<span class="chip ${p.estado}">${({pendente:"por traduzir", feito:"feito", erro:"erro"})[p.estado] || p.estado}</span>`;
+  const podeRepetir = !["analisado","indice","amostra","amostra_pronta"].includes(l.fase) && p.estado !== "a traduzir" && (p.estado === "erro" || p.estado === "feito");
+  return `<tr><td>${p.n}</td><td class="t" title="${esc(p.titulo)}">${esc(p.titulo)}${p.erro ? `<div style="color:var(--danger);font-size:12px;white-space:normal">${esc(p.erro)}</div>` : ""}</td>
+    <td>${p.inicio + 1}–${p.fim + 1} <span class="muted">(${n})</span></td><td>${est}</td>
+    <td style="text-align:right">${p.ficheiro && p.estado === "feito" ? `<a class="btn small" target="_blank" href="/api/livros/${l.id}/pdf/parte?n=${p.n}">Ver</a> ` : ""}
+    ${podeRepetir ? `<button class="btn small" data-a="repetir" data-n="${p.n}" title="Traduzir esta parte outra vez">↻</button>` : ""}</td></tr>`;
+}
+
+function opcoesServico(sel) { return Object.entries(SERVICOS).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join(""); }
+function opcoesLingua(sel) { return Object.entries(LINGUAS).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join(""); }
+function opcoesIndice(sel) { return `<option value="google" ${sel === "google" ? "selected" : ""}>Google Tradutor (grátis)</option><option value="gemini" ${sel === "gemini" ? "selected" : ""}>Gemini (chave grátis)</option>`; }
+
+function painel(l) {
+  const i = l.info, o = l.opcoes, f = l.fase, p1 = l.splits[0];
+  const atualP = l.splits.find(p => p.estado === "a traduzir");
+  const trab = (txt) => `<p><span class="spin"></span>${txt}</p>`;
+  if (f === "analisado") {
+    let h = `<h3>Livro identificado</h3><ul style="margin:0 0 6px;padding-left:20px">
+      <li>${i.indice.length ? `Índice ${i.indice.length > 1 ? "nas páginas" : "na página"} ${i.indice.map(x => x + 1).join(", ")} (${i.n_entradas} linhas): vai ser traduzido à parte e reescrito com os pontinhos e números.` : "Não encontrei um índice com números de página."}</li>
+      <li>${i.capitulos.length ? `${i.capitulos.length} capítulos encontrados (${i.capitulos[0].origem === "marcadores" ? "pelos marcadores do PDF" : "pelo índice"}).` : "Sem capítulos detetados: divido em blocos de páginas."}</li>
+      ${i.n_marcadores ? `<li>${i.n_marcadores} marcadores (barra lateral) que vão ser traduzidos.</li>` : ""}</ul>
+      ${i.mapa_incerto && i.n_entradas ? `<div class="aviso warn">Não consegui confirmar a que página do PDF corresponde cada número do índice. As ligações do índice podem ficar desviadas.</div>` : ""}
+      ${i.sem_texto > 2 ? `<div class="aviso warn">${i.sem_texto} das primeiras páginas parecem digitalizadas (sem texto). Essas páginas não são traduzidas; no fim recebem OCR para poderes pesquisar.</div>` : ""}
+      <h3 style="margin-top:16px">Divisão em partes</h3>
+      <div class="linha"><label class="campo">Dividir<select id="dModo"><option value="capitulos" ${l.divisao.modo === "capitulos" ? "selected" : ""} ${i.capitulos.length ? "" : "disabled"}>Por capítulos</option><option value="blocos" ${l.divisao.modo === "blocos" ? "selected" : ""}>Em blocos de páginas</option></select></label>
+      <label class="campo">Máx. de páginas por parte<input id="dMax" type="number" min="5" max="300" value="${l.divisao.max}" style="width:110px"></label>
+      <label class="campo">Blocos de<input id="dBl" type="number" min="5" max="300" value="${l.divisao.blocos}" style="width:90px"></label>
+      <button class="btn" data-a="dividir" style="align-self:flex-end">Aplicar</button></div>
+      <h3 style="margin-top:18px">Tradução</h3>
+      <div class="grid2">
+        <label class="campo">De<select id="oDe">${opcoesLingua(o.de)}</select></label>
+        <label class="campo">Para<select id="oPara">${opcoesLingua(o.para)}</select></label>
+        <label class="campo">Índice traduzido por<select id="oIdx">${opcoesIndice(o.via_indice)}</select></label>
+        <label class="campo">Livro traduzido por<select id="oServ">${opcoesServico(o.servico)}</select></label></div>
+      ${cfg.glossario ? `<label class="check"><input type="checkbox" id="oGlos" ${o.glossario ? "checked" : ""}> Usar o glossário de eletrotecnia (op amp → amplificador operacional, …)</label>` : ""}
+      <div class="linha" style="margin-top:12px"><button class="btn primary" data-a="comecar">Começar: índice + 1.ª parte</button>
+      <span class="muted" style="font-size:13px">A 1.ª parte (${p1.fim - p1.inicio + 1} pág.) é mostrada para avaliares antes de continuar.</span></div>`;
+    return h;
+  }
+  if (f === "indice") return trab("A traduzir o índice…");
+  if (f === "amostra") return trab(`A traduzir a 1.ª parte… ${p1.pct || 0}% <span class="muted">${esc(p1.etapa || "")}</span>`) + `<div class="bar"><i style="width:${p1.pct || 0}%"></i></div>`;
+  if (f === "amostra_pronta") {
+    const ok = p1.estado === "feito";
+    return `<h3>Avalia a 1.ª parte</h3>
+      <p class="muted" style="margin-top:0">Vê se a tradução faz sentido e se o índice ficou bem. Se aprovares, o resto do livro é traduzido da mesma forma.</p>
+      ${ok ? "" : `<div class="aviso erro">A 1.ª parte não foi traduzida: ${esc(p1.erro)}</div>`}
+      <div class="visor">
+        <div>${i.indice.length ? i.indice.map((pg, k) => `<p class="muted" style="font-size:12px;margin:0 0 4px">Índice, página ${pg + 1}</p><a href="/api/livros/${l.id}/indice.png?k=${k}&t=${(l.registo || []).length}" target="_blank"><img src="/api/livros/${l.id}/indice.png?k=${k}&t=${(l.registo || []).length}" alt="Índice traduzido"></a>`).join("") : `<p class="muted">Este livro não tem índice com números de página.</p>`}</div>
+        <div>${ok ? `<iframe src="/api/livros/${l.id}/pdf/amostra#view=FitH" title="1.ª parte traduzida"></iframe>` : ""}</div></div>
+      <div class="linha"><button class="btn ok" data-a="aprovarAmostra" ${ok ? "" : "disabled"}>✓ Aprovar e traduzir o resto</button>
+        <span style="flex:1"></span>
+        <label class="campo">Refazer com<select id="rServ">${opcoesServico(o.servico)}</select></label>
+        <label class="campo">Índice por<select id="rIdx">${opcoesIndice(o.via_indice)}</select></label>
+        <button class="btn" data-a="refazerAmostra" style="align-self:flex-end">↻ Refazer a 1.ª parte</button></div>`;
+  }
+  if (f === "traduzir") return `<div class="linha"><div style="flex:1">${trab(atualP ? `A traduzir a parte ${atualP.n} de ${l.splits.length}: ${esc(atualP.titulo)} — ${atualP.pct || 0}%` : "A preparar a próxima parte…")}</div>
+      <button class="btn" data-a="pausar" ${l.pausar ? "disabled" : ""}>${l.pausar ? "A pausar…" : "⏸ Pausar"}</button></div>
+      <div class="bar"><i style="width:${l.progresso}%"></i></div><p class="muted" style="font-size:13px">${l.progresso}% do livro${l.eta ? ` · falta cerca de ${tempo(l.eta)}` : ""}. Podes fechar esta janela: a tradução continua enquanto o Mac estiver ligado.</p>`;
+  if (f === "pausa") return `<p>Tradução em pausa (${l.progresso}% feito).</p><button class="btn primary" data-a="continuar">▶ Continuar</button>`;
+  if (f === "revisao") {
+    const falhas = l.splits.filter(p => p.estado === "erro");
+    return `<div class="aviso erro">${falhas.length} parte(s) não foram traduzidas: ${falhas.map(p => p.n).join(", ")}. As outras estão prontas.</div>
+      <div class="linha"><button class="btn primary" data-a="repetirFalhas">↻ Tentar de novo as que falharam</button>
+      <button class="btn" data-a="unirAssim">Unir assim mesmo (essas partes ficam no original)</button></div>`;
+  }
+  if (f === "unir") return trab("A unir as partes e a corrigir o índice…");
+  if (f === "unido") return `<h3>Livro unido: falta a tua aprovação</h3>
+      ${(l.avisos || []).map(a => `<div class="aviso warn">${esc(a)}</div>`).join("")}
+      <p class="muted" style="margin-top:0">Vê o livro inteiro. Se alguma parte estiver mal, usa ↻ nessa parte da lista abaixo. Quando aprovares, faço o OCR das páginas digitalizadas e ligo cada linha do índice à sua página.</p>
+      <div class="linha"><a class="btn" href="/api/livros/${l.id}/pdf/unido" target="_blank">👁 Pré-visualizar o livro</a>
+      <button class="btn ok" data-a="aprovarFinal">✓ Aprovar</button></div>`;
+  if (f === "finalizar") return trab(esc(l.fase_txt || "A fazer o OCR e a ligar o índice…"));
+  if (f === "concluido") {
+    const r = l.resumo || {};
+    return `<div class="aviso ok">✓ Livro traduzido. ${r.links ? `${r.links} linhas do índice ligadas às páginas. ` : ""}${r.marcadores ? `${r.marcadores} marcadores na barra lateral. ` : ""}${r.ocr ? `OCR em ${r.ocr} páginas.` : ""}</div>
+      <div class="linha"><a class="btn primary" href="/api/livros/${l.id}/pdf/final" target="_blank">📖 Abrir o livro traduzido</a>
+      <button class="btn" data-a="mostrar">Mostrar no Finder</button></div>`;
+  }
+  if (f === "erro") return `<div class="aviso erro">${esc(l.erro)}</div><button class="btn primary" data-a="continuar">↻ Tentar de novo</button>`;
+  return "";
+}
+
+function ligar(l) {
+  document.querySelectorAll("#main [data-a]").forEach(b => b.onclick = () => acao(l, b.dataset.a, b));
+}
+
+async function acao(l, a, b) {
+  const base = `/api/livros/${l.id}`;
+  try {
+    if (b) b.disabled = true;
+    if (a === "apagar") { if (!confirm("Apagar este livro e todas as partes traduzidas?")) { b.disabled = false; return; } await api(base, {method: "DELETE"}); atual = ""; }
+    else if (a === "dividir") await post(base + "/dividir", {modo: $("#dModo").value, max: +$("#dMax").value, blocos: +$("#dBl").value});
+    else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, glossario: $("#oGlos") ? $("#oGlos").checked : false});
+    else if (a === "aprovarAmostra") await post(base + "/amostra", {acao: "aprovar"});
+    else if (a === "refazerAmostra") await post(base + "/amostra", {acao: "refazer", servico: $("#rServ").value, via_indice: $("#rIdx").value});
+    else if (a === "pausar") await post(base + "/acao", {acao: "pausar"});
+    else if (a === "continuar") await post(base + "/acao", {acao: "continuar"});
+    else if (a === "repetir") await post(base + "/acao", {acao: "repetir_parte", n: +b.dataset.n});
+    else if (a === "repetirFalhas") await post(base + "/acao", {acao: "repetir_falhas"});
+    else if (a === "unirAssim") await post(base + "/acao", {acao: "unir_mesmo_assim"});
+    else if (a === "aprovarFinal") await post(base + "/acao", {acao: "aprovar_final"});
+    else if (a === "mostrar") await post(base + "/mostrar");
+    ultimoHtml = ""; await carregar();
+  } catch (e) { alert(e.message); if (b) b.disabled = false; }
+}
+
+/* ---------- carregar um livro ---------- */
+$("#btNovo").onclick = () => $("#fich").click();
+$("#fich").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) enviar(f); };
+function barraUpload() { return `<div class="card" style="margin-top:14px">${upload.fase === "analisar" ? '<span class="spin"></span>A analisar o livro (índice e capítulos)…' : `A carregar ${esc(upload.nome)}: ${upload.pct}%`}<div class="bar"><i style="width:${upload.pct}%"></i></div></div>`; }
+function ligarArrastar() {
+  const z = $("#zona"); if (!z) return;
+  z.ondragover = e => { e.preventDefault(); z.classList.add("arrastar"); };
+  z.ondragleave = () => z.classList.remove("arrastar");
+  z.ondrop = e => { e.preventDefault(); z.classList.remove("arrastar"); const f = e.dataTransfer.files[0]; if (f) enviar(f); };
+}
+function enviar(f) {
+  if (!/\.pdf$/i.test(f.name)) { alert("Escolhe um ficheiro PDF."); return; }
+  atual = ""; upload = {nome: f.name, pct: 0}; ultimoHtml = ""; desenhar();
+  const x = new XMLHttpRequest(), fd = new FormData(); fd.append("ficheiro", f);
+  x.upload.onprogress = e => { if (e.lengthComputable) { upload.pct = Math.round(100 * e.loaded / e.total); if (upload.pct >= 100) upload.fase = "analisar"; desenhar(); } };
+  x.onload = () => { const d = JSON.parse(x.responseText || "{}"); upload = null;
+    if (x.status >= 400) alert(d.detail || "Não consegui carregar o livro."); else { atual = d.id; localStorage.setItem("tl-atual", atual); }
+    ultimoHtml = ""; carregar(); };
+  x.onerror = () => { upload = null; alert("Falhou o envio."); carregar(); };
+  x.open("POST", "/api/livros"); x.send(fd);
+}
+
+/* ---------- definições ---------- */
+$("#btDef").onclick = async () => { cfg = await api("/api/config"); $("#pastaCfg").textContent = cfg.pasta;
+  $("#cGem").value = ""; $("#cDs").value = ""; $("#cGem").placeholder = cfg.tem_gemini ? "guardada ✓" : "AIza…"; $("#cDs").placeholder = cfg.tem_deepseek ? "guardada ✓" : "sk-…";
+  $("#cGemMod").value = cfg.modelo_gemini || ""; $("#dlgDef").showModal(); };
+$("#defFechar").onclick = () => $("#dlgDef").close();
+$("#defGuardar").onclick = async () => {
+  const b = {modelo_gemini: $("#cGemMod").value.trim() || "gemini-3.8-flash"};
+  if ($("#cGem").value.trim()) b.chave_gemini = $("#cGem").value.trim();
+  if ($("#cDs").value.trim()) b.chave_deepseek = $("#cDs").value.trim();
+  cfg = await post("/api/config", b); $("#dlgDef").close();
+};
+
+/* ---------- atualizar sozinho ---------- */
+async function ciclo() {
+  await carregar();
+  const ativo = livros.some(l => ATIVAS.includes(l.fase));
+  setTimeout(ciclo, ativo ? 1500 : 6000);
+}
+api("/api/config").then(c => { cfg = c; ciclo(); }).catch(() => ciclo());
+</script>
+</body>
+</html>

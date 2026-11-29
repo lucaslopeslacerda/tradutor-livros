@@ -1,0 +1,82 @@
+source,target
+op amp,amplificador operacional
+op amps,amplificadores operacionais
+op-amp,amplificador operacional
+operational amplifier,amplificador operacional
+operational amplifiers,amplificadores operacionais
+noninverting amplifier,amplificador não inversor
+inverting amplifier,amplificador inversor
+differential amplifier,amplificador diferencial
+voltage follower,seguidor de tensão
+summing amplifier,amplificador somador
+adder,somador
+integrator,integrador
+differentiator,diferenciador
+comparator,comparador
+current mirror,espelho de corrente
+capacitor,condensador
+capacitors,condensadores
+resistor,resistência
+resistors,resistências
+inductor,bobina
+inductors,bobinas
+transistor,transístor
+transistors,transístores
+diode,díodo
+diodes,díodos
+Zener diode,díodo Zener
+rectifier,retificador
+power supply,fonte de alimentação
+ground,massa
+voltage,tensão
+current,corrente
+gain,ganho
+open-loop gain,ganho em malha aberta
+closed-loop gain,ganho em malha fechada
+feedback,realimentação
+negative feedback,realimentação negativa
+positive feedback,realimentação positiva
+feedback loop,malha de realimentação
+bandwidth,largura de banda
+unity-gain bandwidth,largura de banda de ganho unitário
+gain-bandwidth product,produto ganho-largura de banda
+phase margin,margem de fase
+slew rate,slew rate
+settling time,tempo de estabelecimento
+offset voltage,tensão de desvio
+input offset voltage,tensão de desvio de entrada
+bias current,corrente de polarização
+input bias current,corrente de polarização de entrada
+common-mode,modo comum
+common-mode rejection ratio,razão de rejeição de modo comum
+CMRR,CMRR
+power supply rejection ratio,razão de rejeição da fonte de alimentação
+low-pass filter,filtro passa-baixo
+high-pass filter,filtro passa-alto
+band-pass filter,filtro passa-banda
+impedance,impedância
+input impedance,impedância de entrada
+output impedance,impedância de saída
+load,carga
+node,nó
+mesh,malha
+superposition,sobreposição
+Thevenin equivalent,equivalente de Thévenin
+Thevenin's theorem,teorema de Thévenin
+Norton equivalent,equivalente de Norton
+phasor,fasor
+steady state,regime permanente
+transient,regime transitório
+time constant,constante de tempo
+small-signal,pequeno sinal
+small-signal model,modelo de pequeno sinal
+breakdown voltage,tensão de rutura
+threshold voltage,tensão de limiar
+saturation,saturação
+cutoff,corte
+collector,coletor
+emitter,emissor
+drain,dreno
+gate,porta
+ripple,ondulação
+output stage,andar de saída

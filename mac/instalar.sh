@@ -1,0 +1,37 @@
+#!/bin/bash
+# Instala (ou atualiza) o Tradutor de Livros no Mac.
+#   curl -fsSL https://raw.githubusercontent.com/lucaslopeslacerda/tradutor-livros/main/mac/instalar.sh | bash
+set -e
+BASE="https://raw.githubusercontent.com/lucaslopeslacerda/tradutor-livros/main/mac"
+DIR="$HOME/.tradutor-livros"
+echo "== Tradutor de Livros: instalação =="
+
+if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
+  echo "-> A instalar o uv"
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
+
+echo "-> A instalar o motor (PDFMathTranslate-next) e o OCR do macOS"
+"$UV" tool install --python 3.12 pdf2zh-next --with "gradio>=5.20,<6" --with ocrmac --force
+
+echo "-> A descarregar o Tradutor"
+mkdir -p "$DIR"
+for f in servidor.py livro.py motor.py pagina.html glossario-eletrotecnia.csv abrir.sh; do
+  curl -fsSL "$BASE/$f?v=$(date +%s)" -o "$DIR/$f"
+done
+chmod +x "$DIR/abrir.sh"
+
+# se o servidor antigo estiver a correr, desliga-o para usar a versão nova
+pkill -f "$DIR/servidor.py" 2>/dev/null || true
+
+echo "-> A criar a app «Tradutor de Livros»"
+APP="$HOME/Applications/Tradutor de Livros.app"
+mkdir -p "$HOME/Applications"
+rm -rf "$APP"
+osacompile -o "$APP" -e 'do shell script "/bin/bash \"$HOME/.tradutor-livros/abrir.sh\" > /dev/null 2>&1 &"'
+
+echo
+echo "Pronto. Abre a app «Tradutor de Livros» (Spotlight: Cmd+Espaço → Tradutor)."
+echo "Os livros ficam em ~/Tradutor de Livros/."
+open "$APP"

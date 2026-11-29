@@ -17,6 +17,29 @@ Tradutor de livros PDF e EPUB que traduz com o Google Gemini (chave grátis) ou 
 - **Exportação:** PDF só tradução, PDF bilingue (páginas originais intercaladas com a tradução), EPUB (com MathML) e TXT.
 - **Entrada:** PDF e EPUB.
 
+## Tradutor para Mac (livros grandes, mantém a paginação)
+
+Na pasta `mac/` está uma segunda versão, que corre no Mac e usa o motor do
+[PDFMathTranslate-next](https://github.com/PDFMathTranslate/PDFMathTranslate-next) (BabelDOC, licença AGPL-3.0)
+para devolver o PDF com o aspeto original. Instalar ou atualizar (Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lucaslopeslacerda/tradutor-livros/main/mac/instalar.sh | bash
+```
+
+Cria a app **Tradutor de Livros** em `~/Applications`. Os livros ficam em `~/Tradutor de Livros/`.
+
+1. **Analisar:** encontra o índice e os capítulos (pelos marcadores do PDF ou pelo índice) e divide o livro em partes.
+2. **Índice:** os títulos do índice são traduzidos à parte (Google Tradutor ou Gemini) e cada linha é reescrita com os pontinhos e o número da página.
+3. **1.ª parte:** é traduzida e mostrada para avaliares (aprovar ou refazer com outro serviço).
+4. **Traduzir:** parte a parte; um erro só afeta essa parte, que se pode repetir. Retoma onde parou.
+5. **Unir:** junta as partes; pré-visualizar e aprovar.
+6. **OCR e ligações:** OCR (reconhecimento de texto do macOS) nas páginas digitalizadas, cada linha do índice passa a ligar à sua página e o PDF ganha marcadores traduzidos.
+
+Ficheiros: `servidor.py` (servidor local e etapas), `livro.py` (índice, divisão, união, OCR, ligações),
+`motor.py` (traduz uma parte com o PDFMathTranslate-next), `pagina.html` (interface),
+`glossario-eletrotecnia.csv`, `instalar.sh`, `abrir.sh`. Testes sem internet: `TRADUTOR_FALSO=1 python servidor.py`.
+
 ## Estrutura
 
 ```
@@ -24,6 +47,7 @@ index.html        página do projeto (GitHub Pages)
 app/index.html    o tradutor (artifact do Claude)
 app/fonts/        fontes DejaVu usadas no PDF exportado
 assets/           capturas usadas na página
+mac/              tradutor para Mac (PDFMathTranslate-next + índice, partes, OCR)
 ```
 
 ## Motores de tradução

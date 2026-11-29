@@ -1,0 +1,25 @@
+"""Motor de teste: não traduz nada, só copia a parte e escreve «[PT]» em cada página.
+Usado com TRADUTOR_FALSO=1 para testar o servidor sem internet.
+TRADUTOR_FALHAR=3 faz a parte 3 falhar."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pymupdf
+
+entrada, saida = Path(sys.argv[1]), Path(sys.argv[2])
+saida.mkdir(parents=True, exist_ok=True)
+falhar = os.environ.get("TRADUTOR_FALHAR", "")
+if falhar and entrada.stem == f"{int(falhar):03d}":
+    print(json.dumps({"tipo": "erro", "texto": "Erro simulado"}), flush=True)
+    sys.exit(2)
+doc = pymupdf.open(entrada)
+for i, p in enumerate(doc):
+    p.insert_text((20, 20), "[PT] página traduzida", fontsize=9, color=(1, 0, 0))
+    print(json.dumps({"tipo": "progresso", "pct": int(100 * (i + 1) / doc.page_count), "etapa": "Traduzir"}), flush=True)
+    time.sleep(0.05)
+out = saida / f"{entrada.stem}.pt.mono.pdf"
+doc.save(out)
+print(json.dumps({"tipo": "fim", "ficheiro": str(out)}), flush=True)
