@@ -63,6 +63,8 @@ mac/              tradutor para Mac (PDFMathTranslate-next + índice, partes, OC
 
 Para publicar uma nova versão no Claude, envia os ficheiros de `app/` para o artifact.
 
+Versão atualizada e melhorada, introduza no terminal: echo 'alias tradutor="bash ~/.tradutor-livros/abrir.sh"' >> ~/.zshrc && source ~/.zshrc
+
 ## Bibliotecas
 
 [pdf.js](https://mozilla.github.io/pdf.js/), [pdf-lib](https://pdf-lib.js.org/) com [fontkit](https://github.com/Hopding/fontkit), [JSZip](https://stuk.github.io/jszip/), [MathJax](https://www.mathjax.org/) e as fontes [DejaVu](https://dejavu-fonts.github.io/) (licença em `app/fonts/LICENSE-DejaVu.txt`).
