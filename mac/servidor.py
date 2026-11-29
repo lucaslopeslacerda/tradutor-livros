@@ -39,7 +39,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.11"
+VERSAO = "2026-11-29.12"
 COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
@@ -210,6 +210,7 @@ def correr_motor(e: dict, p: dict) -> None:
             cmd += ["--chave", c["chave_deepseek"]]
         if o.get("glossario") and GLOSSARIO.exists():
             cmd += ["--glossario", str(GLOSSARIO)]
+        cmd += ["--glossario-livro", str(d / "glossario-do-livro.csv")]
         if o.get("estilos"):
             cmd += ["--estilos"]
     if sys.platform == "darwin" and shutil.which("caffeinate"):

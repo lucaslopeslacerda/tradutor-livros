@@ -78,6 +78,55 @@ def preparar_glossario_google(glossario: str) -> None:
     exec(compile(REMENDO, "remendo", "exec"), {})  # também neste processo
 
 
+def ler_csv(f) -> list[tuple[str, str]]:
+    import csv
+    try:
+        with open(f, encoding="utf-8") as fh:
+            return [(r["source"].strip(), r["target"].strip()) for r in csv.DictReader(fh)
+                    if (r.get("source") or "").strip() and (r.get("target") or "").strip()]
+    except Exception:
+        return []
+
+
+def escrever_csv(f, pares) -> None:
+    import csv
+    with open(f, "w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["source", "target"])
+        w.writerows(pares)
+
+
+def juntar_glossario(base: str, livro: str, destino: Path) -> str:
+    """Glossário fixo (eletrotecnia) + glossário do livro (termos que o motor encontrou nas partes anteriores).
+    O fixo ganha quando os dois têm o mesmo termo."""
+    pares, vistos = [], set()
+    for f in (base, livro):
+        for a, b in (ler_csv(f) if f and Path(f).exists() else []):
+            if a.lower() not in vistos:
+                vistos.add(a.lower())
+                pares.append((a, b))
+    if not pares:
+        return ""
+    escrever_csv(destino, pares)
+    return str(destino)
+
+
+def guardar_termos_novos(saida: Path, livro: str) -> int:
+    """Depois de uma parte, junta ao glossário do livro os termos que o motor extraiu (para as partes
+    seguintes usarem a mesma tradução)."""
+    novos = []
+    for f in saida.glob("*.glossary.csv"):
+        novos += ler_csv(f)
+    if not novos or not livro:
+        return 0
+    atuais = ler_csv(livro) if Path(livro).exists() else []
+    conhecidos = {a.lower() for a, _ in atuais}
+    juntar = [(a, b) for a, b in novos if a.lower() not in conhecidos and len(a) < 80]
+    if juntar:
+        escrever_csv(livro, atuais + juntar)
+    return len(juntar)
+
+
 def argumentos(a) -> list[str]:
     flag, flag_chave = SERVICOS[a.servico]
     args = [str(a.entrada), flag, "--lang-in", a.de, "--lang-out", a.para, "--output", str(a.saida),
@@ -91,6 +140,10 @@ def argumentos(a) -> list[str]:
         args += [flag_chave, a.chave]
     if a.servico == "gemini" and a.modelo:
         args += ["--gemini-model", a.modelo]
+    if a.servico not in ("google", "bing") and a.glossario_livro:
+        args += ["--save-auto-extracted-glossary"]  # termos novos ficam guardados para as partes seguintes
+    # páginas digitalizadas: se o livro for sobretudo imagens, o motor usa OCR para as conseguir traduzir
+    args += ["--auto-enable-ocr-workaround"]
     if a.servico in ("google", "bing"):
         # tradutores web gratuitos: poucos pedidos por segundo, um de cada vez, para não serem bloqueados
         args += ["--qps", str(a.qps or 2), "--pool-max-workers", "1"]
@@ -99,7 +152,7 @@ def argumentos(a) -> list[str]:
     return args
 
 
-async def correr(args: list[str], entrada: Path):
+async def correr(args: list[str], entrada: Path, a_livro: str = ""):
     import babeldoc.assets.assets
     from pdf2zh_next.config import ConfigManager
     from pdf2zh_next.high_level import do_translate_async_stream
@@ -125,6 +178,10 @@ async def correr(args: list[str], entrada: Path):
                 mono = r.get("no_watermark_mono_pdf_path") or r.get("mono_pdf_path")
             else:
                 mono = getattr(r, "no_watermark_mono_pdf_path", None) or getattr(r, "mono_pdf_path", None)
+            if mono and a_livro:
+                n = guardar_termos_novos(Path(mono).parent, a_livro)
+                if n:
+                    dizer(tipo="etapa", texto=f"{n} termos novos no glossário do livro")
             dizer(tipo="fim", ficheiro=str(mono) if mono else "")
             return 0 if mono else 3
     dizer(tipo="erro", texto="O motor terminou sem devolver o ficheiro traduzido.")
@@ -141,11 +198,14 @@ def main():
     p.add_argument("--chave", default="")
     p.add_argument("--modelo", default="")
     p.add_argument("--glossario", default="")
+    p.add_argument("--glossario-livro", default="", help="glossário próprio deste livro (lido e atualizado)")
     p.add_argument("--qps", type=float, default=0)
     p.add_argument("--estilos", action="store_true", help="manter itálicos/negritos dentro das frases")
     p.add_argument("--so-argumentos", action="store_true", help="mostra os argumentos e sai (para testes)")
     a = p.parse_args()
     a.saida.mkdir(parents=True, exist_ok=True)
+    if a.glossario_livro:
+        a.glossario = juntar_glossario(a.glossario, a.glossario_livro, a.saida / "glossario-usado.csv") or a.glossario
     args = argumentos(a)
     if a.so_argumentos:
         from pdf2zh_next.config import ConfigManager
@@ -159,7 +219,7 @@ def main():
     if a.servico in ("google", "bing") and a.glossario and Path(a.glossario).exists():
         preparar_glossario_google(a.glossario)
     try:
-        return asyncio.run(correr(args, a.entrada))
+        return asyncio.run(correr(args, a.entrada, a.glossario_livro))
     except Exception as e:  # noqa: BLE001
         dizer(tipo="erro", texto=f"{type(e).__name__}: {e}")
         return 1

@@ -54,6 +54,7 @@ def traduzir(livro: Path, ped: dict, n: int) -> None:
            "--qps", "4"]
     if ped.get("estilos"):
         cmd += ["--estilos"]
+    cmd += ["--glossario-livro", str(livro / "glossario-do-livro.csv")]
     if ped.get("glossario") and (livro / "glossario.csv").exists():
         cmd += ["--glossario", str(livro / "glossario.csv")]
     print(f"  ▶ {ped.get('titulo', livro.name)} — parte {n}", flush=True)
