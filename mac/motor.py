@@ -147,7 +147,8 @@ def argumentos(a) -> list[str]:
     if a.servico in ("google", "bing"):
         # tradutores web gratuitos: poucos pedidos por segundo, um de cada vez, para não serem bloqueados
         args += ["--qps", str(int(a.qps or 2)), "--pool-max-workers", "1"]
-    if a.glossario and Path(a.glossario).exists():
+    # o Google e o Bing recusam --glossaries; para eles o glossário é aplicado pelo REMENDO (antes de traduzir)
+    if a.glossario and Path(a.glossario).exists() and a.servico not in ("google", "bing"):
         args += ["--glossaries", str(a.glossario)]
     return args
 
