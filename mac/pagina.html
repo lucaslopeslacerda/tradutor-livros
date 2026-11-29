@@ -198,7 +198,7 @@ function opcoesIndice(sel) { return [["google","Google Tradutor (grátis)"],["si
 function painel(l) {
   const i = l.info, o = l.opcoes, f = l.fase, p1 = l.splits[0];
   const atualP = l.splits.find(p => p.estado === "a traduzir");
-  const trab = (txt) => `<p><span class="spin"></span>${txt}</p>`;
+  const trab = (txt) => `<p><span class="spin"></span>${txt}</p>` + caixaColab(l);
   if (l.espera_ate && l.espera_ate * 1000 > Date.now() && ["amostra","traduzir"].includes(f))
     return `<div class="aviso warn">O ${esc(SERVICOS[o.servico].split(" —")[0])} pediu uma pausa por excesso de pedidos. A tradução continua sozinha às
       ${new Date(l.espera_ate * 1000).toLocaleTimeString("pt-PT", {hour: "2-digit", minute: "2-digit"})}. Podes deixar o Mac ligado e sair.</div>
@@ -220,7 +220,11 @@ function painel(l) {
         <label class="campo">De<select id="oDe">${opcoesLingua(o.de)}</select></label>
         <label class="campo">Para<select id="oPara">${opcoesLingua(o.para)}</select></label>
         <label class="campo">Índice traduzido por<select id="oIdx">${opcoesIndice(o.via_indice)}</select></label>
-        <label class="campo">Livro traduzido por<select id="oServ">${opcoesServico(o.servico)}</select></label></div>
+        <label class="campo">Livro traduzido por<select id="oServ">${opcoesServico(o.servico)}</select></label>
+        <label class="campo">Onde traduzir<select id="oOnde">
+          <option value="mac" ${o.onde !== "colab" ? "selected" : ""}>Neste Mac</option>
+          <option value="colab" ${o.onde === "colab" ? "selected" : ""} ${cfg.drive ? "" : "disabled"}>No Google Colab${cfg.drive ? "" : " (falta o Google Drive)"}</option></select></label></div>
+      <p class="muted" style="font-size:13px;margin:0">No Google Colab o livro é traduzido nos servidores da Google (o Mac pode desligar-se e o Google Tradutor não bloqueia este computador). ${cfg.drive ? "" : "Para usar, instala a app <b>Google Drive</b> para computador e recarrega esta página."}</p>
       ${cfg.glossario ? `<label class="check"><input type="checkbox" id="oGlos" ${o.glossario ? "checked" : ""}> Usar o glossário de eletrotecnia (op amp → amplificador operacional, …)</label>` : ""}
       <div class="linha" style="margin-top:12px"><button class="btn primary" data-a="comecar">Começar: índice + 1.ª parte</button>
       <span class="muted" style="font-size:13px">A 1.ª parte (${p1.fim - p1.inicio + 1} pág.) é mostrada para avaliares antes de continuar.</span></div>`;
@@ -271,6 +275,16 @@ function painel(l) {
   return "";
 }
 
+function caixaColab(l) {
+  if (l.opcoes.onde !== "colab" || !["amostra","traduzir"].includes(l.fase)) return "";
+  const s = l.colab_visto ? Math.round(Date.now() / 1000 - l.colab_visto) : null;
+  const vivo = s !== null && s < 120;
+  return `<div class="aviso ${vivo ? "ok" : "warn"}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <span style="flex:1;min-width:220px">${vivo ? `☁️ O Google Colab está a traduzir (sinal há ${s} s).`
+      : `☁️ A tradução corre no Google Colab. ${s === null ? "Ainda não recebi sinal dele" : `Último sinal há ${Math.round(s / 60)} min`}: abre o caderno, liga o Google Drive quando pedir e carrega em <b>Executar tudo</b> (Ctrl/Cmd + F9).`}</span>
+    <a class="btn ${vivo ? "" : "primary"}" href="${esc(cfg.colab_url || "#")}" target="_blank">Abrir no Colab ↗</a></div>`;
+}
+
 function ligar(l) {
   document.querySelectorAll("#main [data-a]").forEach(b => b.onclick = () => acao(l, b.dataset.a, b));
 }
@@ -281,7 +295,7 @@ async function acao(l, a, b) {
     if (b) b.disabled = true;
     if (a === "apagar") { if (!confirm("Apagar este livro e todas as partes traduzidas?")) { b.disabled = false; return; } await api(base, {method: "DELETE"}); atual = ""; }
     else if (a === "dividir") await post(base + "/dividir", {modo: $("#dModo").value, max: +$("#dMax").value, blocos: +$("#dBl").value});
-    else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, glossario: $("#oGlos") ? $("#oGlos").checked : false});
+    else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, onde: $("#oOnde").value, glossario: $("#oGlos") ? $("#oGlos").checked : false});
     else if (a === "aprovarAmostra") await post(base + "/amostra", {acao: "aprovar"});
     else if (a === "refazerAmostra") await post(base + "/amostra", {acao: "refazer", servico: $("#rServ").value, via_indice: $("#rIdx").value});
     else if (a === "retomarJa") await post(base + "/acao", {acao: "retomar_ja"});

@@ -20,7 +20,7 @@ echo "-> A instalar o motor (PDFMathTranslate-next) e o OCR do macOS"
 
 echo "-> A descarregar o Tradutor"
 mkdir -p "$DIR"
-for f in servidor.py livro.py motor.py pagina.html glossario-eletrotecnia.csv abrir.sh; do
+for f in servidor.py livro.py motor.py remoto.py pagina.html glossario-eletrotecnia.csv abrir.sh; do
   curl -fsSL "$BASE/$f?v=$(date +%s)" -o "$DIR/$f"
 done
 chmod +x "$DIR/abrir.sh"

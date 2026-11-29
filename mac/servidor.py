@@ -30,6 +30,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 import livro
+import remoto
 
 AQUI = Path(__file__).resolve().parent
 PASTA = Path(os.environ.get("TRADUTOR_PASTA", Path.home() / "Tradutor de Livros"))
@@ -38,7 +39,8 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.8"
+VERSAO = "2026-11-29.9"
+COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
 acordar = threading.Event()
@@ -157,8 +159,37 @@ def passo_indice(e: dict) -> None:
     registar(e, "Índice traduzido.")
 
 
+def correr_remoto(e: dict, p: dict) -> None:
+    """A parte é traduzida no Google Colab: põe-na no Google Drive e espera pelo resultado."""
+    d = pasta_livro(e["id"])
+    remoto.preparar(e, d, GLOSSARIO, livro.extrair)
+    final = d / "partes" / f"{p['n']:03d}.pt.pdf"
+    p.update(estado="a traduzir", pct=0, erro="", etapa="à espera do Colab")
+    inicio = time.time()
+    gravar(e)
+    st, msg = remoto.esperar_parte(e, p, final, gravar,
+                                   parar=lambda: e.get("fase") == "apagar" or bool(e.get("pausar")) or bool(e.get("parar_espera")))
+    e.pop("parar_espera", None)
+    if st == "parado":
+        p.update(estado="pendente", pct=0, etapa="")
+        return
+    p["segundos"] = round(time.time() - inicio)
+    if st == "feito":
+        n_esperado = p["fim"] - p["inicio"] + 1
+        n = pymupdf.open(final).page_count
+        if n == n_esperado:
+            p.update(estado="feito", pct=100, ficheiro=str(final), erro="", etapa="")
+            registar(e, f"Parte {p['n']} traduzida no Colab.")
+            return
+        msg = f"A tradução saiu com {n} páginas em vez de {n_esperado}."
+    p.update(estado="erro", erro=msg or "Erro no Colab", tentativas=p.get("tentativas", 0) + 1)
+    registar(e, f"Parte {p['n']} falhou no Colab: {p['erro']}")
+
+
 def correr_motor(e: dict, p: dict) -> None:
-    """Traduz uma parte num processo à parte."""
+    """Traduz uma parte num processo à parte (ou no Colab, se for essa a escolha)."""
+    if e["opcoes"].get("onde") == "colab":
+        return correr_remoto(e, p)
     d = pasta_livro(e["id"])
     entrada = d / "partes" / f"{p['n']:03d}.pdf"
     saida = d / "partes" / f"{p['n']:03d}-pt"
@@ -375,7 +406,8 @@ def ping():
 @app.get("/api/config")
 def get_config():
     c = ler_config()
-    return {"versao": VERSAO, "tem_gemini": bool(c["chave_gemini"]), "tem_deepseek": bool(c["chave_deepseek"]),
+    drv = remoto.pasta_drive()
+    return {"versao": VERSAO, "drive": str(drv) if drv else "", "colab_url": COLAB_URL, "tem_gemini": bool(c["chave_gemini"]), "tem_deepseek": bool(c["chave_deepseek"]),
             "modelo_gemini": c["modelo_gemini"], "pasta": str(PASTA), "glossario": GLOSSARIO.exists()}
 
 
@@ -405,7 +437,10 @@ def resumo(e: dict) -> dict:
     info["n_entradas"] = len(e["info"]["entradas"])
     info["n_marcadores"] = len(e["info"]["esquema"])
     info["mapa_incerto"] = bool(e["info"].get("mapa", {}).get("incerto"))
-    return {**{k: v for k, v in e.items() if k not in ("info", "trad_esquema")}, "info": info,
+    extra = {}
+    if e.get("opcoes", {}).get("onde") == "colab":
+        extra["colab_visto"] = remoto.visto(e["id"])
+    return {**{k: v for k, v in e.items() if k not in ("info", "trad_esquema")}, "info": info, **extra,
             "progresso": round(100 * pags(feitas) / max(1, pags(sp))), "eta": eta}
 
 
@@ -433,7 +468,8 @@ async def novo(ficheiro: UploadFile = File(...)):
     splits = info.pop("splits")
     e = {"id": lid, "ficheiro": nome, "criado": time.time(), "info": info, "splits": splits, "fase": "analisado",
          "divisao": {"modo": "capitulos" if info["capitulos"] else "blocos", "max": 60, "blocos": 30},
-         "opcoes": {"servico": "siliconflowfree", "de": "en", "para": "pt", "via_indice": "google", "glossario": True}}
+         "opcoes": {"servico": "siliconflowfree", "de": "en", "para": "pt", "via_indice": "google", "glossario": True,
+                    "onde": "mac"}}
     registar(e, f"Livro analisado: {info['paginas']} páginas, {len(info['capitulos'])} capítulos, "
                 f"índice em {len(info['indice'])} página(s).")
     gravar(e)
@@ -478,9 +514,15 @@ async def comecar(lid: str, req: Request):
         if e["fase"] != "analisado":
             raise HTTPException(409, "Este livro já começou.")
         o = e["opcoes"]
-        for k in ("servico", "de", "para", "via_indice"):
+        for k in ("servico", "de", "para", "via_indice", "onde"):
             if b.get(k):
                 o[k] = b[k]
+        if o.get("onde") == "colab":
+            if not remoto.pasta_drive():
+                raise HTTPException(400, "Não encontrei o Google Drive neste Mac. Instala a app Google Drive para "
+                                         "computador, inicia sessão e tenta de novo.")
+            o["servico_colab"] = o["servico"] if o["servico"] in ("google", "bing", "siliconflowfree") else "google"
+            o["servico"] = o["servico_colab"]
         o["glossario"] = bool(b.get("glossario", o["glossario"]))
         c = ler_config()
         if (o["via_indice"] == "gemini" or o["servico"] == "gemini") and not c["chave_gemini"]:
@@ -507,6 +549,8 @@ async def amostra(lid: str, req: Request):
                 raise HTTPException(409, "A 1.ª parte não foi traduzida: refaz primeiro.")
             e["fase"] = "traduzir"
             registar(e, "1.ª parte aprovada: a traduzir o resto.")
+            if e["opcoes"].get("onde") == "colab":
+                remoto.controlo(lid, aprovado=True)
         else:
             refazer_indice = False
             for k in ("servico", "via_indice"):
@@ -514,6 +558,10 @@ async def amostra(lid: str, req: Request):
                     e["opcoes"][k] = b[k]
                     refazer_indice |= k == "via_indice"
             e["splits"][0].update(estado="pendente", pct=0, erro="")
+            if e["opcoes"].get("onde") == "colab":
+                if b.get("servico"):
+                    e["opcoes"]["servico_colab"] = b["servico"]
+                remoto.repetir(lid, 1)
             e["fase"] = "indice" if refazer_indice else "amostra"
             registar(e, "A refazer a 1.ª parte.")
         gravar(e)
@@ -533,12 +581,16 @@ async def acao(lid: str, req: Request):
         elif a == "pausar" and e["fase"] == "traduzir":
             e["pausar"] = True
             registar(e, "Pausa pedida: termina a parte atual e para.")
+            if e["opcoes"].get("onde") == "colab":
+                remoto.controlo(lid, pausa=True)
         elif a == "continuar" and e["fase"] in ("pausa", "erro"):
             if b.get("via_indice") in ("google", "gemini", "siliconflowfree"):
                 e["opcoes"]["via_indice"] = b["via_indice"]
             anterior = e.pop("fase_erro", None) if e["fase"] == "erro" else None
             e["fase"] = anterior or "traduzir"
             e["pausar"] = False
+            if e["opcoes"].get("onde") == "colab":
+                remoto.controlo(lid, pausa=False)
             e.pop("erro", None)
         elif a == "repetir_parte":
             n = int(b.get("n", 0))
@@ -546,6 +598,8 @@ async def acao(lid: str, req: Request):
             if not p or p["estado"] == "a traduzir":
                 raise HTTPException(409, "Parte inválida.")
             p.update(estado="pendente", pct=0, erro="")
+            if e["opcoes"].get("onde") == "colab":
+                remoto.repetir(lid, n)
             if e["fase"] in ("revisao", "pausa", "unido", "concluido"):
                 e["fase"] = "traduzir"
                 e.pop("unir_mesmo_assim", None)
@@ -553,6 +607,8 @@ async def acao(lid: str, req: Request):
             for p in e["splits"]:
                 if p["estado"] == "erro":
                     p.update(estado="pendente", pct=0, erro="")
+                    if e["opcoes"].get("onde") == "colab":
+                        remoto.repetir(lid, p["n"])
             e["fase"] = "traduzir"
         elif a == "unir_mesmo_assim" and e["fase"] == "revisao":
             e["unir_mesmo_assim"] = True
@@ -580,6 +636,9 @@ def apagar(lid: str):
         proc.kill()
     time.sleep(0.3)
     shutil.rmtree(pasta_livro(lid), ignore_errors=True)
+    w = remoto.pasta_trabalho(lid)
+    if w and w.exists():
+        shutil.rmtree(w, ignore_errors=True)
     return {"ok": True}
 
 

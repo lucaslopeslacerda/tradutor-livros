@@ -36,7 +36,12 @@ Cria a app **Tradutor de Livros** em `~/Applications`. Os livros ficam em `~/Tra
 5. **Unir:** junta as partes; pré-visualizar e aprovar.
 6. **OCR e ligações:** OCR (reconhecimento de texto do macOS) nas páginas digitalizadas, cada linha do índice passa a ligar à sua página e o PDF ganha marcadores traduzidos.
 
-Ficheiros: `servidor.py` (servidor local e etapas), `livro.py` (índice, divisão, união, OCR, ligações),
+**Onde traduzir:** neste Mac ou no **Google Colab**. No Colab, o Mac põe as partes no Google Drive
+(`TradutorLivros/<livro>/`), o caderno [`Tradutor_Colab.ipynb`](https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb)
+traduz cada parte nos servidores da Google (`colab_trabalhador.py`) e o Mac continua o resto (aprovação, união, OCR).
+Precisa da app Google Drive para computador.
+
+Ficheiros: `servidor.py` (servidor local e etapas), `remoto.py` (troca de partes com o Colab pelo Drive), `livro.py` (índice, divisão, união, OCR, ligações),
 `motor.py` (traduz uma parte com o PDFMathTranslate-next), `pagina.html` (interface),
 `glossario-eletrotecnia.csv`, `instalar.sh`, `abrir.sh`. Testes sem internet: `TRADUTOR_FALSO=1 python servidor.py`.
 
