@@ -130,6 +130,8 @@ def esperar_parte(e: dict, p: dict, destino: Path, gravar, parar) -> tuple[str, 
             except OSError:
                 pass  # o ficheiro ainda está a chegar do Drive
         if est.get("estado") == "erro":
+            if est.get("detalhe"):
+                p["detalhe"] = est["detalhe"]
             return "erro", est.get("erro", "Erro no Colab")
         info = (est.get("pct", 0), est.get("etapa", ""), est.get("estado", ""))
         if info != ultimo:

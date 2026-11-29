@@ -184,7 +184,7 @@ function linhaParte(l, p) {
   const est = p.estado === "a traduzir" ? `<span class="chip a-traduzir">${p.pct || 0}%</span><div class="bar mini"><i style="width:${p.pct || 0}%"></i></div>`
     : `<span class="chip ${p.estado}">${({pendente:"por traduzir", feito:"feito", erro:"erro"})[p.estado] || p.estado}</span>`;
   const podeRepetir = !["analisado","indice","amostra","amostra_pronta"].includes(l.fase) && p.estado !== "a traduzir" && (p.estado === "erro" || p.estado === "feito");
-  return `<tr><td>${p.n}</td><td class="t" title="${esc(p.titulo)}">${esc(p.titulo)}${p.erro ? `<div style="color:var(--danger);font-size:12px;white-space:normal">${esc(p.erro)}</div>` : ""}</td>
+  return `<tr><td>${p.n}</td><td class="t" title="${esc(p.titulo)}">${esc(p.titulo)}${p.erro ? `<div style="color:var(--danger);font-size:12px;white-space:normal">${esc(p.erro)}</div>${p.detalhe ? `<details><summary>Detalhes</summary><pre class="reg">${esc(p.detalhe)}</pre></details>` : ""}` : ""}</td>
     <td>${p.inicio + 1}–${p.fim + 1} <span class="muted">(${n})</span></td><td>${est}</td>
     <td style="text-align:right">${p.ficheiro && p.estado === "feito" ? `<a class="btn small" target="_blank" href="/api/livros/${l.id}/pdf/parte?n=${p.n}">Ver</a> ` : ""}
     ${podeRepetir ? `<button class="btn small" data-a="repetir" data-n="${p.n}" title="Traduzir esta parte outra vez">↻</button>` : ""}</td></tr>`;

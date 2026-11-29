@@ -80,14 +80,24 @@ def traduzir(livro: Path, ped: dict, n: int) -> None:
         escrever(est_f, {"estado": "feito", "pct": 100, "fim": time.time()})
         print(f"  ✓ parte {n} pronta", flush=True)
         return
+    linhas = [l for l in (trab / f"{n:03d}.log").read_text(errors="ignore").splitlines() if l.strip()]
     if not erro:
-        linhas = [l for l in (trab / f"{n:03d}.log").read_text(errors="ignore").splitlines() if l.strip()]
         erro = linhas[-1] if linhas else f"O motor terminou com o código {proc.returncode}."
-    if re.search(r"\b429\b|Too Many Requests|/sorry/|rate.?limit", erro, re.I):
-        escrever(est_f, {"estado": "espera", "pct": 0, "ate": time.time() + 600, "etapa": "pausa pedida pelo Google"})
-        print("  ⏸ o Google pediu uma pausa: volto a tentar daqui a 10 minutos", flush=True)
-        return
-    escrever(est_f, {"estado": "erro", "erro": erro[:400]})
+    detalhe = "\n".join(linhas[-15:])
+    servico = ped.get("servico", "google")
+    bloqueio = re.search(r"\b429\b|Too Many Requests|/sorry/|rate.?limit", erro + detalhe, re.I) or (
+        servico in ("google", "bing") and re.search(r"RetryError|HTTPError", erro))
+    anterior = ler(est_f)
+    if bloqueio:
+        vezes = anterior.get("bloqueios", 0) + 1
+        if vezes <= 3:
+            escrever(est_f, {"estado": "espera", "pct": 0, "ate": time.time() + 900, "bloqueios": vezes,
+                             "etapa": f"o {servico} recusou pedidos ({vezes}.ª vez); nova tentativa em 15 min"})
+            print(f"  ⏸ o {servico} recusou os pedidos do Colab: volto a tentar daqui a 15 minutos", flush=True)
+            return
+        erro = (f"O {servico} está a bloquear este Colab. Escolhe «SiliconFlowFree» em «Refazer com», "
+                f"ou desliga e elimina o ambiente de execução do Colab (dá outro endereço) e tenta de novo. Detalhe: {erro}")
+    escrever(est_f, {"estado": "erro", "erro": erro[:600], "detalhe": detalhe[-1500:]})
     print(f"  ✗ parte {n}: {erro[:200]}", flush=True)
 
 
