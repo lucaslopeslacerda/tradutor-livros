@@ -38,7 +38,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.7"
+VERSAO = "2026-11-29.8"
 
 trinco = threading.RLock()
 acordar = threading.Event()
@@ -223,6 +223,14 @@ def correr_motor(e: dict, p: dict) -> None:
             p.update(estado="feito", pct=100, ficheiro=str(final), erro="")
             registar(e, f"Parte {p['n']} traduzida em {p['segundos']} s.")
             return
+    if re.search(r"\b429\b|Too Many Requests|/sorry/|rate.?limit", erro or "", re.I):
+        # o serviço pediu para abrandar: a parte volta à fila e o livro espera antes de continuar
+        minutos = 45 if o["servico"] in ("google", "bing") else 10
+        e["espera_ate"] = time.time() + minutos * 60
+        p.update(estado="pendente", pct=0, erro="", etapa="")
+        registar(e, f"O serviço ({o['servico']}) pediu uma pausa (demasiados pedidos). Continua sozinho às "
+                    f"{time.strftime('%H:%M', time.localtime(e['espera_ate']))}.")
+        return
     p.update(estado="erro", erro=erro or "Sem ficheiro traduzido.", tentativas=p.get("tentativas", 0) + 1)
     registar(e, f"Parte {p['n']} falhou: {p['erro']}")
 
@@ -282,7 +290,10 @@ def passo_finalizar(e: dict) -> None:
 
 # ----------------------------------------------------------------------------- o trabalhador
 def proximo_trabalho():
+    agora = time.time()
     for e in todos():
+        if e.get("espera_ate", 0) > agora:
+            continue
         if e.get("fase") in ("indice", "amostra", "traduzir", "unir", "finalizar"):
             return e["id"]
     return None
@@ -304,6 +315,9 @@ def trabalhador():
                 e["fase"] = "amostra"
             elif fase == "amostra":
                 correr_motor(e, e["splits"][0])
+                if e["splits"][0]["estado"] == "pendente":  # pausa pedida pelo serviço: volta a tentar mais tarde
+                    gravar(e)
+                    continue
                 if e["splits"][0]["estado"] == "feito":
                     criar_amostra(e)
                 e["fase"] = "amostra_pronta"
@@ -513,7 +527,10 @@ async def acao(lid: str, req: Request):
     a = b.get("acao")
     with trinco:
         e = ler(lid)
-        if a == "pausar" and e["fase"] == "traduzir":
+        if a == "retomar_ja":
+            e.pop("espera_ate", None)
+            registar(e, "Retomado antes da hora.")
+        elif a == "pausar" and e["fase"] == "traduzir":
             e["pausar"] = True
             registar(e, "Pausa pedida: termina a parte atual e para.")
         elif a == "continuar" and e["fase"] in ("pausa", "erro"):

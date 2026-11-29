@@ -39,6 +39,9 @@ def argumentos(a) -> list[str]:
         args += [flag_chave, a.chave]
     if a.servico == "gemini" and a.modelo:
         args += ["--gemini-model", a.modelo]
+    if a.servico in ("google", "bing"):
+        # tradutores web gratuitos: poucos pedidos por segundo, um de cada vez, para não serem bloqueados
+        args += ["--qps", str(a.qps or 2), "--pool-max-workers", "1"]
     if a.glossario and Path(a.glossario).exists():
         args += ["--glossaries", str(a.glossario)]
     return args
@@ -86,6 +89,7 @@ def main():
     p.add_argument("--chave", default="")
     p.add_argument("--modelo", default="")
     p.add_argument("--glossario", default="")
+    p.add_argument("--qps", type=float, default=0)
     p.add_argument("--so-argumentos", action="store_true", help="mostra os argumentos e sai (para testes)")
     a = p.parse_args()
     a.saida.mkdir(parents=True, exist_ok=True)

@@ -12,6 +12,12 @@ import pymupdf
 entrada, saida = Path(sys.argv[1]), Path(sys.argv[2])
 saida.mkdir(parents=True, exist_ok=True)
 falhar = os.environ.get("TRADUTOR_FALHAR", "")
+bloq = os.environ.get("TRADUTOR_429", "")
+marca = entrada.parent / "ja429"
+if bloq and entrada.stem == f"{int(bloq):03d}" and not marca.exists():
+    marca.write_text("1")
+    print(json.dumps({"tipo": "erro", "texto": "HTTPError: 429 Client Error: Too Many Requests"}), flush=True)
+    sys.exit(2)
 if falhar and entrada.stem == f"{int(falhar):03d}":
     print(json.dumps({"tipo": "erro", "texto": "Erro simulado"}), flush=True)
     sys.exit(2)

@@ -103,7 +103,7 @@ let livros = [], atual = localStorage.getItem("tl-atual") || "", cfg = {}, uploa
 
 const SERVICOS = {
   siliconflowfree: "SiliconFlowFree — grátis, sem chave (recomendado)",
-  google: "Google Tradutor — grátis, sem chave",
+  google: "Google Tradutor — grátis, sem chave (mais lento, faz pausas)",
   bing: "Bing — grátis, sem chave",
   gemini: "Gemini — chave grátis",
   deepseek: "DeepSeek — pago, barato"
@@ -199,6 +199,10 @@ function painel(l) {
   const i = l.info, o = l.opcoes, f = l.fase, p1 = l.splits[0];
   const atualP = l.splits.find(p => p.estado === "a traduzir");
   const trab = (txt) => `<p><span class="spin"></span>${txt}</p>`;
+  if (l.espera_ate && l.espera_ate * 1000 > Date.now() && ["amostra","traduzir"].includes(f))
+    return `<div class="aviso warn">O ${esc(SERVICOS[o.servico].split(" —")[0])} pediu uma pausa por excesso de pedidos. A tradução continua sozinha às
+      ${new Date(l.espera_ate * 1000).toLocaleTimeString("pt-PT", {hour: "2-digit", minute: "2-digit"})}. Podes deixar o Mac ligado e sair.</div>
+      <button class="btn" data-a="retomarJa">Tentar já</button>`;
   if (f === "analisado") {
     let h = `<h3>Livro identificado</h3><ul style="margin:0 0 6px;padding-left:20px">
       <li>${i.indice.length ? `Índice ${i.indice.length > 1 ? "nas páginas" : "na página"} ${i.indice.map(x => x + 1).join(", ")} (${i.n_entradas} linhas): vai ser traduzido à parte e reescrito com os pontinhos e números.` : "Não encontrei um índice com números de página."}</li>
@@ -280,6 +284,7 @@ async function acao(l, a, b) {
     else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, glossario: $("#oGlos") ? $("#oGlos").checked : false});
     else if (a === "aprovarAmostra") await post(base + "/amostra", {acao: "aprovar"});
     else if (a === "refazerAmostra") await post(base + "/amostra", {acao: "refazer", servico: $("#rServ").value, via_indice: $("#rIdx").value});
+    else if (a === "retomarJa") await post(base + "/acao", {acao: "retomar_ja"});
     else if (a === "pausar") await post(base + "/acao", {acao: "pausar"});
     else if (a === "continuar") await post(base + "/acao", {acao: "continuar", via_indice: $("#eIdx") ? $("#eIdx").value : undefined});
     else if (a === "repetir") await post(base + "/acao", {acao: "repetir_parte", n: +b.dataset.n});
