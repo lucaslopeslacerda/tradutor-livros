@@ -52,6 +52,8 @@ def traduzir(livro: Path, ped: dict, n: int) -> None:
     cmd = [sys.executable, str(MOTOR), str(entrada), str(trab / f"{n:03d}-pt"),
            "--servico", ped.get("servico", "google"), "--de", ped.get("de", "en"), "--para", ped.get("para", "pt"),
            "--qps", "4"]
+    if ped.get("estilos"):
+        cmd += ["--estilos"]
     if ped.get("glossario") and (livro / "glossario.csv").exists():
         cmd += ["--glossario", str(livro / "glossario.csv")]
     print(f"  ▶ {ped.get('titulo', livro.name)} — parte {n}", flush=True)

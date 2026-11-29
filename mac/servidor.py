@@ -39,7 +39,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.10"
+VERSAO = "2026-11-29.11"
 COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
@@ -210,6 +210,8 @@ def correr_motor(e: dict, p: dict) -> None:
             cmd += ["--chave", c["chave_deepseek"]]
         if o.get("glossario") and GLOSSARIO.exists():
             cmd += ["--glossario", str(GLOSSARIO)]
+        if o.get("estilos"):
+            cmd += ["--estilos"]
     if sys.platform == "darwin" and shutil.which("caffeinate"):
         cmd = ["caffeinate", "-i"] + cmd  # o Mac não adormece enquanto traduz
     p.update(estado="a traduzir", pct=0, erro="", etapa="")
@@ -547,6 +549,7 @@ async def comecar(lid: str, req: Request):
             o["servico_colab"] = o["servico"] if o["servico"] in ("google", "bing", "siliconflowfree") else "google"
             o["servico"] = o["servico_colab"]
         o["glossario"] = bool(b.get("glossario", o["glossario"]))
+        o["estilos"] = bool(b.get("estilos", False))
         c = ler_config()
         if (o["via_indice"] == "gemini" or o["servico"] == "gemini") and not c["chave_gemini"]:
             raise HTTPException(400, "Falta a chave do Gemini em Definições.")

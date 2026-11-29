@@ -231,6 +231,7 @@ function painel(l) {
           <option value="colab" ${o.onde === "colab" ? "selected" : ""} ${cfg.drive ? "" : "disabled"}>No Google Colab${cfg.drive ? "" : " (falta o Google Drive)"}</option></select></label></div>
       <p class="muted" style="font-size:13px;margin:0">No Google Colab o livro é traduzido nos servidores da Google (o Mac pode desligar-se e o Google Tradutor não bloqueia este computador). ${cfg.drive ? "" : "Para usar, instala a app <b>Google Drive</b> para computador e recarrega esta página."}</p>
       ${cfg.glossario ? `<label class="check"><input type="checkbox" id="oGlos" ${o.glossario ? "checked" : ""}> Usar o glossário de eletrotecnia (op amp → amplificador operacional, …)</label>` : ""}
+      <label class="check"><input type="checkbox" id="oEst" ${o.estilos ? "checked" : ""}> Manter itálicos e negritos no meio das frases <span class="muted" style="font-size:12px">(fica mais fiel ao original, mas o tradutor às vezes troca a ordem das palavras)</span></label>
       <div class="linha" style="margin-top:12px"><button class="btn primary" data-a="comecar">Começar: índice + 1.ª parte</button>
       <span class="muted" style="font-size:13px">A 1.ª parte (${p1.fim - p1.inicio + 1} pág.) é mostrada para avaliares antes de continuar.</span></div>`;
     return h;
@@ -300,7 +301,7 @@ async function acao(l, a, b) {
     if (b) b.disabled = true;
     if (a === "apagar") { if (!confirm("Apagar este livro e todas as partes traduzidas?")) { b.disabled = false; return; } await api(base, {method: "DELETE"}); atual = ""; }
     else if (a === "dividir") await post(base + "/dividir", {modo: $("#dModo").value, max: +$("#dMax").value, blocos: +$("#dBl").value});
-    else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, onde: $("#oOnde").value, glossario: $("#oGlos") ? $("#oGlos").checked : false});
+    else if (a === "comecar") await post(base + "/comecar", {de: $("#oDe").value, para: $("#oPara").value, via_indice: $("#oIdx").value, servico: $("#oServ").value, onde: $("#oOnde").value, estilos: $("#oEst").checked, glossario: $("#oGlos") ? $("#oGlos").checked : false});
     else if (a === "aprovarAmostra") await post(base + "/amostra", {acao: "aprovar"});
     else if (a === "refazerAmostra") await post(base + "/amostra", {acao: "refazer", servico: $("#rServ").value, via_indice: $("#rIdx").value});
     else if (a === "procurarTexto" || a === "apagarTexto") {

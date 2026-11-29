@@ -78,7 +78,7 @@ def preparar(e: dict, pasta_local: Path, glossario: Path | None, extrair) -> Pat
     o = e["opcoes"]
     _escrever(w / "pedido.json", {
         "titulo": e["info"]["titulo"], "servico": o.get("servico_colab", "google"), "de": o["de"], "para": o["para"],
-        "glossario": bool(o.get("glossario")), "atualizado": time.time(),
+        "glossario": bool(o.get("glossario")), "estilos": bool(o.get("estilos")), "atualizado": time.time(),
         "partes": [{"n": p["n"], "paginas": p["fim"] - p["inicio"] + 1, "titulo": p["titulo"]} for p in e["splits"]]})
     controlo(e["id"], aprovado=e.get("fase") not in ("indice", "amostra", "amostra_pronta"))
     return w

@@ -82,6 +82,9 @@ def argumentos(a) -> list[str]:
     flag, flag_chave = SERVICOS[a.servico]
     args = [str(a.entrada), flag, "--lang-in", a.de, "--lang-out", a.para, "--output", str(a.saida),
             "--no-dual", "--watermark-output-mode", "no_watermark", "--split-short-lines"]
+    if not a.estilos:
+        # sem marcas de itálico/negrito no meio das frases: o tradutor recebe a frase inteira e não troca a ordem das palavras
+        args += ["--disable-rich-text-translate"]
     if flag_chave:
         if not a.chave:
             raise SystemExit(f"Falta a chave para {a.servico}.")
@@ -139,6 +142,7 @@ def main():
     p.add_argument("--modelo", default="")
     p.add_argument("--glossario", default="")
     p.add_argument("--qps", type=float, default=0)
+    p.add_argument("--estilos", action="store_true", help="manter itálicos/negritos dentro das frases")
     p.add_argument("--so-argumentos", action="store_true", help="mostra os argumentos e sai (para testes)")
     a = p.parse_args()
     a.saida.mkdir(parents=True, exist_ok=True)

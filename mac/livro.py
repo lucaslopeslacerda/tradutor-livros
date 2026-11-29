@@ -21,6 +21,8 @@ import pymupdf
 LIDER = re.compile(r"^(?P<titulo>.*?\S)\s*(?:[.·•…_‥]\s*){3,}\s*(?P<num>\d{1,4}|[ivxlcdm]{1,7})\s*$", re.I)
 NUM = re.compile(r"^(\d{1,4}|[ivxlcdm]{1,7})$", re.I)
 PREFIXO = re.compile(r"^((?:\d+(?:\.\d+)*\.?|[A-Z]\.|[IVX]+\.)\s+)")
+# linha de uma lista de capítulos sem número de página: «1 Op Amp Basics», «H Op Amp History», «▸ 2 Specialty…»
+LISTA_SEM_NUM = re.compile(r"^(?P<pre>[^\w\s]{0,2}\s*(?:\d{1,2}(?:\.\d{1,2})?|[A-Z]|[IVX]{1,4})\.?\s+)(?P<tit>[A-Za-zÀ-ÿ].{2,70})$")
 
 
 def _linhas(page: pymupdf.Page) -> list[dict]:
@@ -89,6 +91,24 @@ def entradas_indice(page: pymupdf.Page, cab: str = "") -> list[dict]:
     return res
 
 
+def lista_sem_numeros(page: pymupdf.Page) -> list[dict]:
+    """Páginas com a lista dos capítulos mas sem números de página (só «1 Título», «2 Título»…).
+    O motor junta estas linhas num parágrafo; aqui ficam marcadas para serem reescritas uma a uma."""
+    linhas = [ln for ln in _linhas(page) if ln["y"] > page.rect.height * 0.08]  # ignora o cabeçalho
+    res = []
+    for ln in linhas:
+        t = "".join(ch for ch in ln["texto"] if ch.isprintable() or ch == " ").strip()
+        m = LISTA_SEM_NUM.match(t)
+        if m and len(t) <= 80:
+            res.append({"titulo": m.group("tit").strip(), "prefixo": m.group("pre").strip() + " ", "num": "",
+                        "rect": list(ln["rect"]), "tam": ln["tam"], "negrito": ln["negrito"], "x0": ln["rect"].x0,
+                        "lista": False, "cab": "", "sem_numero": True})
+    texto_total = sum(len(l["texto"]) for l in linhas) or 1
+    if len(res) >= 4 and sum(len(r["prefixo"] + r["titulo"]) for r in res) / texto_total > 0.6:
+        return res
+    return []
+
+
 def paginas_indice(doc: pymupdf.Document, limite: int = 40) -> dict[int, list[dict]]:
     """Procura as páginas de índice nas primeiras páginas do livro (≥4 entradas)."""
     achadas: dict[int, list[dict]] = {}
@@ -97,6 +117,8 @@ def paginas_indice(doc: pymupdf.Document, limite: int = 40) -> dict[int, list[di
         ents = entradas_indice(doc[i], cab if achadas else "")
         if ents:
             cab = ents[-1]["cab"]
+        if len(ents) < 4 and i < 15:
+            ents = lista_sem_numeros(doc[i]) or ents
         if len(ents) >= 4:
             achadas[i] = ents
         elif achadas and i - max(achadas) > 1:
@@ -485,6 +507,13 @@ def reescrever_indice(page: pymupdf.Page, entradas: list[dict], traducoes: dict[
     for e in entradas:
         r = pymupdf.Rect(e["rect"])
         tam, neg, num = e["tam"], e["negrito"], e["num"]
+        if not num:  # lista sem números de página: só o título, com o mesmo tamanho de letra
+            titulo = e["prefixo"] + limpar(traducoes.get(e["titulo"]) or e["titulo"])
+            t = tam
+            while _larg(titulo, neg, t) > (page.rect.width - r.x0 - 20) and t > tam * 0.7:
+                t -= 0.25
+            _escrever(page, (r.x0, r.y1 - (r.height - tam) / 2 - tam * 0.22), titulo, neg, t)
+            continue
         x_num = r.x1 - _larg(num, neg, tam)
         titulo = e["prefixo"] + limpar(traducoes.get(e["titulo"]) or e["titulo"])
         espaco = x_num - r.x0 - tam * 1.5
