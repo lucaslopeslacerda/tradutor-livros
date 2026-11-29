@@ -15,6 +15,8 @@ falhar = os.environ.get("TRADUTOR_FALHAR", "")
 if falhar and entrada.stem == f"{int(falhar):03d}":
     print(json.dumps({"tipo": "erro", "texto": "Erro simulado"}), flush=True)
     sys.exit(2)
+for _ in range(3000):
+    print("INFO " + "x" * 100, file=sys.stderr)
 doc = pymupdf.open(entrada)
 for i, p in enumerate(doc):
     p.insert_text((20, 20), "[PT] página traduzida", fontsize=9, color=(1, 0, 0))

@@ -38,7 +38,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.5"
+VERSAO = "2026-11-29.6"
 
 trinco = threading.RLock()
 acordar = threading.Event()
@@ -184,7 +184,10 @@ def correr_motor(e: dict, p: dict) -> None:
     p.update(estado="a traduzir", pct=0, erro="", etapa="")
     inicio = time.time()
     gravar(e)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(AQUI))
+    # o motor escreve muito no stderr: vai para um ficheiro (um PIPE por ler enche e bloqueia o motor)
+    registo_motor = d / "partes" / f"{p['n']:03d}.log"
+    logf = open(registo_motor, "w")
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=logf, text=True, cwd=str(AQUI))
     processo_atual[e["id"]] = proc
     erro, ficheiro = "", ""
     for linha in proc.stdout:
@@ -203,10 +206,11 @@ def correr_motor(e: dict, p: dict) -> None:
         elif m.get("tipo") == "fim":
             ficheiro = m.get("ficheiro", "")
     proc.wait()
+    logf.close()
     processo_atual.pop(e["id"], None)
     if not erro and proc.returncode:
-        erro = (proc.stderr.read() or "").strip().splitlines()[-1:] or [f"O motor terminou com o código {proc.returncode}."]
-        erro = erro[0][:400]
+        linhas = [l for l in registo_motor.read_text(errors="ignore").strip().splitlines() if l.strip()]
+        erro = (linhas[-1] if linhas else f"O motor terminou com o código {proc.returncode}.")[:400]
     p["segundos"] = round(time.time() - inicio)
     if ficheiro and Path(ficheiro).exists() and not erro:
         final = d / "partes" / f"{p['n']:03d}.pt.pdf"
