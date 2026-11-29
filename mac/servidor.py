@@ -38,7 +38,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.6"
+VERSAO = "2026-11-29.7"
 
 trinco = threading.RLock()
 acordar = threading.Event()
@@ -630,6 +630,11 @@ def arrancar():
             continue
         if mudou:
             gravar(e)
+        if e.get("fase") == "amostra_pronta":  # refaz a amostra com a versão atual da correção do índice
+            try:
+                criar_amostra(e)
+            except Exception:
+                traceback.print_exc()
     threading.Thread(target=trabalhador, daemon=True).start()
 
 

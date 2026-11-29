@@ -345,6 +345,15 @@ def traduzir_textos(textos: list[str], via: str, lang_in: str, lang_out: str, ch
     unicos = list(dict.fromkeys(t for t in textos if t.strip()))
     if not unicos:
         return list(textos)
+    fontes = {t: t for t in unicos}
+    if glossario and via != "gemini":  # o Gemini recebe o glossário no pedido
+        multi = sorted([(a, b) for a, b in glossario if " " in a or "-" in a or a.lower() in ("op amp", "op amps")],
+                       key=lambda x: -len(x[0]))
+        for t in unicos:
+            x = t
+            for a, b in multi:
+                x = re.sub(rf"\b{re.escape(a)}\b", b, x, flags=re.I)
+            fontes[t] = x
     if via == "gemini":
         if not chave_gemini:
             raise RuntimeError("Falta a chave do Gemini (Definições).")
@@ -355,13 +364,13 @@ def traduzir_textos(textos: list[str], via: str, lang_in: str, lang_out: str, ch
         import time
         trad = []
         for t in unicos:  # um de cada vez e com pausa, para o Google não bloquear
-            trad.append(_google(t, lang_in, lang_out))
+            trad.append(_google(fontes[t], lang_in, lang_out))
             time.sleep(0.35)
         for a, b in (glossario or []):  # o Google não conhece o glossário: corrige os termos que ficaram em inglês
             trad = [re.sub(rf"\b{re.escape(a)}\b", b, t, flags=re.I) for t in trad]
     else:  # siliconflowfree (ou outro serviço do motor)
-        trad = _motor(unicos, via, lang_in, lang_out, glossario or [])
-    d = dict(zip(unicos, trad))
+        trad = _motor([fontes[t] for t in unicos], via, lang_in, lang_out, glossario or [])
+    d = {t: limpar(x) or t for t, x in zip(unicos, trad)}
     return [d.get(t, t) for t in textos]
 
 
@@ -415,6 +424,12 @@ def _motor(textos: list[str], servico: str, lang_in: str, lang_out: str, glossar
 # ----------------------------------------------------------------------------- reescrever o índice
 _FONTES: dict = {}
 SUBST = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "\u00a0": " "})
+
+
+def limpar(t: str) -> str:
+    """Tira mudanças de linha e espaços a mais que os tradutores às vezes devolvem."""
+    t = " ".join(str(t or "").split())
+    return t.strip(' "\'«»')
 
 
 def _fonte(negrito: bool) -> tuple[str, str | None, pymupdf.Font]:
@@ -471,7 +486,7 @@ def reescrever_indice(page: pymupdf.Page, entradas: list[dict], traducoes: dict[
         r = pymupdf.Rect(e["rect"])
         tam, neg, num = e["tam"], e["negrito"], e["num"]
         x_num = r.x1 - _larg(num, neg, tam)
-        titulo = e["prefixo"] + traducoes.get(e["titulo"], e["titulo"])
+        titulo = e["prefixo"] + limpar(traducoes.get(e["titulo"]) or e["titulo"])
         espaco = x_num - r.x0 - tam * 1.5
         t = tam
         while _larg(titulo, neg, t) > espaco and t > tam * 0.72:
@@ -569,7 +584,7 @@ def ligar_indice(doc: pymupdf.Document, entradas: list[dict], traducoes: dict[st
                                        "page": e["destino"], "to": pymupdf.Point(0, 0)})
         n += 1
     if esquema:
-        doc.set_toc([[lvl, trad_esquema.get(t, t), pg] for lvl, t, pg in esquema])
+        doc.set_toc([[lvl, limpar(trad_esquema.get(t) or t), pg] for lvl, t, pg in esquema])
     else:
         ents = [e for e in entradas if e.get("destino") is not None and not e.get("lista")]
         if ents:
@@ -579,7 +594,7 @@ def ligar_indice(doc: pymupdf.Document, entradas: list[dict], traducoes: dict[st
             for e in sorted(ents, key=lambda e: (e["pagina"], e["rect"][1])):
                 lvl = nivel[round(e["x0"] / 6)]
                 lvl = min(lvl, ant + 1) if toc else 1
-                toc.append([lvl, (e["prefixo"] + traducoes.get(e["titulo"], e["titulo"])).strip(), e["destino"] + 1])
+                toc.append([lvl, (e["prefixo"] + limpar(traducoes.get(e["titulo"]) or e["titulo"])).strip(), e["destino"] + 1])
                 ant = lvl
             try:
                 doc.set_toc(toc)
