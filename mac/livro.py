@@ -306,10 +306,23 @@ def _gemini(textos: list[str], lang_in: str, lang_out: str, chave: str, modelo: 
               f"({'português europeu' if lang_out.startswith('pt') else lang_out}). Mantém números, siglas e fórmulas. "
               "Responde só com uma lista JSON de strings, pela mesma ordem e com o mesmo número de elementos.\n"
               + (f"Usa sempre estes termos:\n{gl}\n" if gl else "") + json.dumps(textos, ensure_ascii=False))
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
-    r = requests.post(url, headers={"x-goog-api-key": chave}, timeout=120, json={
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"}})
+    import time
+    corpo = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+             "generationConfig": {"responseMimeType": "application/json"}}
+    # se o modelo estiver sobrecarregado (503) ou no limite (429), espera e tenta; depois tenta um modelo mais leve
+    modelos = [modelo] + [m for m in ("gemini-3.5-flash-lite", "gemini-3.8-flash") if m != modelo]
+    r = None
+    for m in modelos:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+        for espera in (0, 5, 15, 30):
+            time.sleep(espera)
+            r = requests.post(url, headers={"x-goog-api-key": chave}, timeout=120, json=corpo)
+            if r.status_code not in (429, 500, 503):
+                break
+        if r.status_code == 200:
+            break
+        if r.status_code in (400, 401, 403):
+            break
     if r.status_code != 200:
         raise RuntimeError(f"Gemini: {r.status_code} {r.text[:200]}")
     txt = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
@@ -391,9 +404,9 @@ def _motor(textos: list[str], servico: str, lang_in: str, lang_out: str, glossar
                 if all(i + 1 in linhas for i in range(len(lote))):
                     out += [linhas[i + 1] for i in range(len(lote))]
                     continue
-            except NotImplementedError:
+            except Exception:  # noqa: BLE001 — o serviço pode recusar o lote; tenta um a um
                 pass
-        out += [tr.translate(t) for t in lote]  # um a um, se o lote falhar
+        out += [tr.translate(t) for t in lote]  # um a um, como o próprio motor faz
     return out
 
 

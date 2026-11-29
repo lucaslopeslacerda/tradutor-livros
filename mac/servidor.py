@@ -38,7 +38,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.3"
+VERSAO = "2026-11-29.4"
 
 trinco = threading.RLock()
 acordar = threading.Event()
@@ -133,13 +133,25 @@ def passo_indice(e: dict) -> None:
     registar(e, f"A traduzir o índice ({len(titulos)} linhas) e {len(esquema)} marcadores com "
                 f"{nomes.get(e['opcoes']['via_indice'], e['opcoes']['via_indice'])}.")
     gravar(e)
-    try:
-        tr = traduzir_titulos(e, titulos + esquema)
-    except livro.Bloqueado:
-        registar(e, "O Google bloqueou os pedidos por agora: uso o SiliconFlowFree (grátis) para o índice.")
-        e["opcoes"]["via_indice"] = "siliconflowfree"
-        gravar(e)
-        tr = traduzir_titulos(e, titulos + esquema)
+    # se o tradutor escolhido falhar (bloqueio, sobrecarga), tenta os outros antes de desistir
+    escolhido = e["opcoes"]["via_indice"]
+    ordem = [escolhido] + [v for v in ("siliconflowfree", "google", "gemini") if v != escolhido]
+    if not ler_config()["chave_gemini"]:
+        ordem = [v for v in ordem if v != "gemini"]
+    erros = []
+    for via in ordem:
+        try:
+            e["opcoes"]["via_indice"] = via
+            tr = traduzir_titulos(e, titulos + esquema)
+            break
+        except Exception as err:  # noqa: BLE001
+            msg = f"{type(err).__name__}: {str(err)[:160]}"
+            erros.append(f"{nomes.get(via, via)}: {msg}")
+            registar(e, f"O índice falhou com {nomes.get(via, via)} ({msg}). A tentar outro tradutor.")
+            gravar(e)
+    else:
+        e["opcoes"]["via_indice"] = escolhido
+        raise RuntimeError("Nenhum tradutor conseguiu traduzir o índice agora — " + " | ".join(erros))
     e["trad_indice"] = dict(zip(titulos, tr[:len(titulos)]))
     e["trad_esquema"] = dict(zip(esquema, tr[len(titulos):]))
     registar(e, "Índice traduzido.")
