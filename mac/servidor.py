@@ -38,6 +38,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
+VERSAO = "2026-11-29.3"
 
 trinco = threading.RLock()
 acordar = threading.Event()
@@ -338,13 +339,13 @@ def pagina():
 
 @app.get("/api/ping")
 def ping():
-    return {"ok": True, "pasta": str(PASTA)}
+    return {"ok": True, "pasta": str(PASTA), "versao": VERSAO}
 
 
 @app.get("/api/config")
 def get_config():
     c = ler_config()
-    return {"tem_gemini": bool(c["chave_gemini"]), "tem_deepseek": bool(c["chave_deepseek"]),
+    return {"versao": VERSAO, "tem_gemini": bool(c["chave_gemini"]), "tem_deepseek": bool(c["chave_deepseek"]),
             "modelo_gemini": c["modelo_gemini"], "pasta": str(PASTA), "glossario": GLOSSARIO.exists()}
 
 

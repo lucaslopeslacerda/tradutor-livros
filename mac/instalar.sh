@@ -2,7 +2,10 @@
 # Instala (ou atualiza) o Tradutor de Livros no Mac.
 #   curl -fsSL https://raw.githubusercontent.com/lucaslopeslacerda/tradutor-livros/main/mac/instalar.sh | bash
 set -e
-BASE="https://raw.githubusercontent.com/lucaslopeslacerda/tradutor-livros/main/mac"
+REPO="lucaslopeslacerda/tradutor-livros"
+# usa a versão exata mais recente (o endereço «main» pode vir de uma cópia em cache com uns minutos)
+SHA="$(curl -fsSL "https://api.github.com/repos/$REPO/commits/main" 2>/dev/null | grep -m1 '"sha"' | cut -d'"' -f4)"
+BASE="https://raw.githubusercontent.com/$REPO/${SHA:-main}/mac"
 DIR="$HOME/.tradutor-livros"
 echo "== Tradutor de Livros: instalação =="
 
@@ -23,7 +26,9 @@ done
 chmod +x "$DIR/abrir.sh"
 
 # se o servidor antigo estiver a correr, desliga-o para usar a versão nova
-pkill -f "$DIR/servidor.py" 2>/dev/null || true
+pkill -f "tradutor-livros/servidor.py" 2>/dev/null || true
+lsof -ti tcp:8765 2>/dev/null | xargs kill 2>/dev/null || true
+sleep 1
 
 echo "-> A criar a app «Tradutor de Livros»"
 APP="$HOME/Applications/Tradutor de Livros.app"

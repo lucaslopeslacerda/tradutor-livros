@@ -74,7 +74,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 </head>
 <body>
 <header>
-  <h1>📚 Tradutor de Livros</h1>
+  <h1>📚 Tradutor de Livros <small class="muted" id="versao" style="font-size:12px;font-weight:400"></small></h1>
   <button class="btn" id="btDef">⚙ Definições</button>
 </header>
 <div class="wrap">
@@ -331,7 +331,7 @@ async function ciclo() {
   const ativo = livros.some(l => ATIVAS.includes(l.fase));
   setTimeout(ciclo, ativo ? 1500 : 6000);
 }
-api("/api/config").then(c => { cfg = c; ciclo(); }).catch(() => ciclo());
+api("/api/config").then(c => { cfg = c; $("#versao").textContent = "versão " + (c.versao || "?"); ciclo(); }).catch(() => ciclo());
 </script>
 </body>
 </html>
