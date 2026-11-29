@@ -146,7 +146,7 @@ def argumentos(a) -> list[str]:
     args += ["--auto-enable-ocr-workaround"]
     if a.servico in ("google", "bing"):
         # tradutores web gratuitos: poucos pedidos por segundo, um de cada vez, para não serem bloqueados
-        args += ["--qps", str(a.qps or 2), "--pool-max-workers", "1"]
+        args += ["--qps", str(int(a.qps or 2)), "--pool-max-workers", "1"]
     if a.glossario and Path(a.glossario).exists():
         args += ["--glossaries", str(a.glossario)]
     return args
