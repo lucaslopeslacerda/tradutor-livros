@@ -27,7 +27,7 @@ doc = pymupdf.open(entrada)
 for i, p in enumerate(doc):
     p.insert_text((20, 20), "[PT] página traduzida", fontsize=9, color=(1, 0, 0))
     print(json.dumps({"tipo": "progresso", "pct": int(100 * (i + 1) / doc.page_count), "etapa": "Traduzir"}), flush=True)
-    time.sleep(0.05)
+    time.sleep(float(os.environ.get("TRADUTOR_LENTO", "0.05")))
 out = saida / f"{entrada.stem}.pt.mono.pdf"
 doc.save(out)
 print(json.dumps({"tipo": "fim", "ficheiro": str(out)}), flush=True)

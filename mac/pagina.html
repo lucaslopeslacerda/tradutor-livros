@@ -172,7 +172,7 @@ function desenhar() {
       <button class="btn primary" onclick="$('#fich').click()">Escolher PDF</button></div>${upload ? barraUpload() : ""}`;
     ligarArrastar(); return;
   }
-  const i = l.info, f = l.fase, o = ORDEM[f] ?? 0;
+  const i = l.info, f = l.fase, o = (f === "pausa" && l.fase_antes_pausa ? ORDEM[l.fase_antes_pausa] : ORDEM[f]) ?? 0;
   let h = `<div class="card"><div class="linha" style="align-items:flex-start">
       <div style="flex:1;min-width:240px"><h2>${esc(i.titulo)}</h2>
       <div class="muted">${i.autor ? esc(i.autor) + " · " : ""}${esc(l.ficheiro)} · ${i.paginas} páginas</div></div>
@@ -215,10 +215,11 @@ function painel(l) {
   const i = l.info, o = l.opcoes, f = l.fase, p1 = l.splits[0];
   const atualP = l.splits.find(p => p.estado === "a traduzir");
   const trab = (txt) => `<p><span class="spin"></span>${txt}</p>` + caixaColab(l);
+  const botaoPausa = () => `<button class="btn" data-a="pausar" ${l.pausar ? "disabled" : ""} title="Para já: a parte em curso é interrompida e volta a ser traduzida quando continuares">${l.pausar ? "A parar…" : "⏸ Pausar"}</button>`;
   if (l.espera_ate && l.espera_ate * 1000 > Date.now() && ["amostra","traduzir"].includes(f))
     return `<div class="aviso warn">O ${esc(SERVICOS[o.servico].split(" —")[0])} pediu uma pausa por excesso de pedidos. A tradução continua sozinha às
       ${new Date(l.espera_ate * 1000).toLocaleTimeString("pt-PT", {hour: "2-digit", minute: "2-digit"})}. Podes deixar o Mac ligado e sair.</div>
-      <button class="btn" data-a="retomarJa">Tentar já</button>`;
+      <div class="linha"><button class="btn" data-a="retomarJa">Tentar já</button>${botaoPausa()}</div>`;
   if (f === "analisado") {
     let h = `<h3>Livro identificado</h3><ul style="margin:0 0 6px;padding-left:20px">
       <li>${i.indice.length ? `Índice ${i.indice.length > 1 ? "nas páginas" : "na página"} ${i.indice.map(x => x + 1).join(", ")} (${i.n_entradas} linhas): vai ser traduzido à parte e reescrito com os pontinhos e números.` : "Não encontrei um índice com números de página."}</li>
@@ -252,8 +253,8 @@ function painel(l) {
       <span class="muted" style="font-size:13px">A 1.ª parte (${p1.fim - p1.inicio + 1} pág.) é mostrada para avaliares antes de continuar.</span></div>`;
     return h;
   }
-  if (f === "indice") return trab("A traduzir o índice…");
-  if (f === "amostra") return trab(`A traduzir a 1.ª parte… ${p1.pct || 0}% <span class="muted">${esc(p1.etapa || "")}</span>`) + `<div class="bar"><i style="width:${p1.pct || 0}%"></i></div>`;
+  if (f === "indice") return `<div class="linha"><div style="flex:1">${trab("A traduzir o índice…")}</div>${botaoPausa()}</div>`;
+  if (f === "amostra") return `<div class="linha"><div style="flex:1">${trab(`A traduzir a 1.ª parte… ${p1.pct || 0}% <span class="muted">${esc(p1.etapa || "")}</span>`)}</div>${botaoPausa()}</div><div class="bar"><i style="width:${p1.pct || 0}%"></i></div>`;
   if (f === "amostra_pronta") {
     const ok = p1.estado === "feito";
     return `<h3>Avalia a 1.ª parte</h3>
@@ -269,9 +270,12 @@ function painel(l) {
         <button class="btn" data-a="refazerAmostra" style="align-self:flex-end">↻ Refazer a 1.ª parte</button></div>`;
   }
   if (f === "traduzir") return `<div class="linha"><div style="flex:1">${trab(atualP ? `A traduzir a parte ${atualP.n} de ${l.splits.length}: ${esc(atualP.titulo)} — ${atualP.pct || 0}%` : "A preparar a próxima parte…")}</div>
-      <button class="btn" data-a="pausar" ${l.pausar ? "disabled" : ""}>${l.pausar ? "A pausar…" : "⏸ Pausar"}</button></div>
+      ${botaoPausa()}</div>
       <div class="bar"><i style="width:${l.progresso}%"></i></div><p class="muted" style="font-size:13px">${l.progresso}% do livro${l.eta ? ` · falta cerca de ${tempo(l.eta)}` : ""}. Podes fechar esta janela: a tradução continua enquanto o Mac estiver ligado.</p>`;
-  if (f === "pausa") return `<p>Tradução em pausa (${l.progresso}% feito).</p><button class="btn primary" data-a="continuar">▶ Continuar</button>`;
+  if (f === "pausa") return `<p>⏸ Em pausa (${l.progresso}% feito). Não está a traduzir nem a gastar quota.</p>
+      <p class="muted" style="font-size:13px;margin-top:0">Ao continuar, a parte que foi interrompida é traduzida outra vez desde o início.</p>
+      <div class="linha"><label class="campo">Continuar com<select id="cServ">${opcoesServico(o.servico)}</select></label>
+      <button class="btn primary" data-a="continuar" style="align-self:flex-end">▶ Continuar</button></div>`;
   if (f === "revisao") {
     const falhas = l.splits.filter(p => p.estado === "erro");
     return `<div class="aviso erro">${falhas.length} parte(s) não foram traduzidas: ${falhas.map(p => p.n).join(", ")}. As outras estão prontas.</div>
@@ -331,7 +335,7 @@ async function acao(l, a, b) {
     }
     else if (a === "retomarJa") await post(base + "/acao", {acao: "retomar_ja"});
     else if (a === "pausar") await post(base + "/acao", {acao: "pausar"});
-    else if (a === "continuar") await post(base + "/acao", {acao: "continuar", via_indice: $("#eIdx") ? $("#eIdx").value : undefined});
+    else if (a === "continuar") await post(base + "/acao", {acao: "continuar", via_indice: $("#eIdx") ? $("#eIdx").value : undefined, servico: $("#cServ") ? $("#cServ").value : undefined});
     else if (a === "repetir") await post(base + "/acao", {acao: "repetir_parte", n: +b.dataset.n});
     else if (a === "repetirFalhas") await post(base + "/acao", {acao: "repetir_falhas"});
     else if (a === "unirAssim") await post(base + "/acao", {acao: "unir_mesmo_assim"});

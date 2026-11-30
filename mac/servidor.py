@@ -39,12 +39,37 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-30.3"
+VERSAO = "2026-11-30.4"
 COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
 acordar = threading.Event()
 processo_atual: dict = {}
+
+
+def parar_processo(proc, espera: float = 5) -> None:
+    """Para o motor e tudo o que ele lançou: SIGTERM ao grupo e, se não sair, SIGKILL."""
+    import signal
+    if not proc or proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except Exception:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+
+    def matar():
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+    threading.Timer(espera, matar).start()
 
 
 # ----------------------------------------------------------------------------- guardar
@@ -232,8 +257,10 @@ def correr_motor(e: dict, p: dict) -> None:
     # o motor escreve muito no stderr: vai para um ficheiro (um PIPE por ler enche e bloqueia o motor)
     registo_motor = d / "partes" / f"{p['n']:03d}.log"
     logf = open(registo_motor, "w")
+    # grupo de processos próprio: pausar/apagar param o caffeinate, o motor e os pedidos que ele lançou (agy…)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=logf, text=True, cwd=str(AQUI),
-                            env=dict(os.environ, TRADUTOR_LIVRO=e["id"], TRADUTOR_PASTA=str(PASTA)))
+                            env=dict(os.environ, TRADUTOR_LIVRO=e["id"], TRADUTOR_PASTA=str(PASTA)),
+                            start_new_session=True)
     processo_atual[e["id"]] = proc
     erro, ficheiro = "", ""
     for linha in proc.stdout:
@@ -254,6 +281,11 @@ def correr_motor(e: dict, p: dict) -> None:
     proc.wait()
     logf.close()
     processo_atual.pop(e["id"], None)
+    if e.get("pausar"):
+        # pausa imediata: o motor foi interrompido; esta parte volta a «por traduzir» e repete-se ao continuar
+        p.update(estado="pendente", pct=0, erro="", etapa="")
+        registar(e, f"Parte {p['n']} interrompida pela pausa (volta a ser traduzida ao continuar).")
+        return
     if not erro and proc.returncode:
         linhas = [l for l in registo_motor.read_text(errors="ignore").strip().splitlines() if l.strip()]
         erro = (linhas[-1] if linhas else f"O motor terminou com o código {proc.returncode}.")[:400]
@@ -356,13 +388,18 @@ def trabalhador():
         try:
             e = ler(lid)
             fase = e["fase"]
+            if e.get("pausar") and fase in ("indice", "amostra", "traduzir"):
+                e["fase_antes_pausa"], e["fase"], e["pausar"] = fase, "pausa", False
+                registar(e, "Em pausa: não está a gastar nada.")
+                gravar(e)
+                continue
             if fase == "indice":
                 if e["info"]["entradas"] or e["info"]["esquema"]:
                     passo_indice(e)
                 e["fase"] = "amostra"
             elif fase == "amostra":
                 correr_motor(e, e["splits"][0])
-                if e["splits"][0]["estado"] == "pendente":  # pausa pedida pelo serviço: volta a tentar mais tarde
+                if e["splits"][0]["estado"] == "pendente":  # pausa (tua ou do serviço): volta a tentar mais tarde
                     gravar(e)
                     continue
                 if e["splits"][0]["estado"] == "feito":
@@ -370,10 +407,7 @@ def trabalhador():
                 e["fase"] = "amostra_pronta"
                 registar(e, "1.ª parte pronta: falta a tua avaliação.")
             elif fase == "traduzir":
-                if e.get("pausar"):
-                    e["fase"], e["pausar"] = "pausa", False
-                    registar(e, "Em pausa.")
-                else:
+                if True:
                     pend = [p for p in e["splits"] if p["estado"] in ("pendente", "a traduzir")]
                     if pend:
                         correr_motor(e, pend[0])
@@ -670,15 +704,32 @@ async def acao(lid: str, req: Request):
         if a == "retomar_ja":
             e.pop("espera_ate", None)
             registar(e, "Retomado antes da hora.")
-        elif a == "pausar" and e["fase"] == "traduzir":
+        elif a == "pausar" and e["fase"] in ("indice", "amostra", "traduzir"):
             e["pausar"] = True
-            registar(e, "Pausa pedida: termina a parte atual e para.")
+            registar(e, "Pausa pedida: a parar já.")
             if e["opcoes"].get("onde") == "colab":
                 remoto.controlo(lid, pausa=True)
+            # para JÁ: interrompe o motor em curso (a parte volta a «por traduzir») em vez de esperar que acabe
+            parar_processo(processo_atual.get(lid))
+            if e.get("espera_ate"):
+                # estava à espera da quota: passa logo a pausa (não volta a tentar sozinho)
+                e.pop("espera_ate", None)
+                e["fase_antes_pausa"], e["fase"], e["pausar"] = e["fase"], "pausa", False
         elif a == "continuar" and e["fase"] in ("pausa", "erro"):
             if b.get("via_indice") in ("google", "gemini", "siliconflowfree"):
                 e["opcoes"]["via_indice"] = b["via_indice"]
-            anterior = e.pop("fase_erro", None) if e["fase"] == "erro" else None
+            novo = b.get("servico")
+            if novo and novo != e["opcoes"].get("servico") and e["opcoes"].get("onde") != "colab":
+                c = ler_config()
+                if novo == "gemini" and not c["chave_gemini"]:
+                    raise HTTPException(400, "Falta a chave do Gemini em Definições.")
+                if novo == "deepseek" and not c["chave_deepseek"]:
+                    raise HTTPException(400, "Falta a chave do DeepSeek em Definições.")
+                if novo == "agy" and not tem_agy():
+                    raise HTTPException(400, "Não encontrei o Antigravity CLI neste Mac.")
+                e["opcoes"]["servico"] = novo
+                registar(e, f"Serviço trocado para {novo}.")
+            anterior = e.pop("fase_erro", None) if e["fase"] == "erro" else e.pop("fase_antes_pausa", None)
             e["fase"] = anterior or "traduzir"
             e["pausar"] = False
             if e["opcoes"].get("onde") == "colab":
@@ -723,10 +774,8 @@ def apagar(lid: str):
         e = ler(lid)
         e["fase"] = "apagar"
         LIVROS.pop(lid, None)
-    proc = processo_atual.get(lid)
-    if proc:
-        proc.kill()
-    time.sleep(0.3)
+    parar_processo(processo_atual.get(lid), espera=0.2)
+    time.sleep(0.5)
     shutil.rmtree(pasta_livro(lid), ignore_errors=True)
     w = remoto.pasta_trabalho(lid)
     if w and w.exists():
