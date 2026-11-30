@@ -130,13 +130,15 @@ def limpar(saida: str, quer_json: bool) -> str:
 
 
 class _Ponte:
-    def __init__(self, modelo: str = "", agy: str = ""):
+    def __init__(self, modelo: str = "", agy: str = "", esforco: str = "low"):
         self.agy = agy or encontrar_agy()
         if not self.agy:
             raise RuntimeError("Não encontrei o Antigravity CLI (agy). No Terminal: "
                                "curl -fsSL https://antigravity.google/cli/install.sh | bash  e depois corre  agy  "
                                "uma vez para entrares com a tua conta Google.")
         self.modelo = modelo
+        # raciocínio no mínimo: numa tradução quase não serve e é o que mais gasta a quota
+        self.esforco = esforco
         self.pasta = Path(tempfile.mkdtemp(prefix="tradutor-agy-"))  # pasta vazia: o agente não vê ficheiros teus
         self.vez = threading.Semaphore(EM_SIMULTANEO)
         self.pedidos = 0
@@ -147,6 +149,8 @@ class _Ponte:
                "--print-timeout", f"{TEMPO_MAX}s"]
         if self.modelo:
             cmd += ["--model", self.modelo]
+        if self.esforco:
+            cmd += ["--effort", self.esforco]
         inicio = time.time()
         with self.vez:
             self.pedidos += 1
@@ -158,6 +162,11 @@ class _Ponte:
                 registar_uso(None, time.time() - inicio, "tempo esgotado")
                 raise
         env = envelope(r.stdout)
+        erro_txt = (r.stderr or "") + " " + str((env or {}).get("error") or "")
+        if self.esforco and r.returncode != 0 and re.search(r"effort", erro_txt, re.I):
+            # este modelo não aceita --effort: repete sem ele e deixa de o usar
+            self.esforco = ""
+            return self.pedir(prompt, quer_json)
         if r.returncode != 0 and env is None:
             msg = (r.stderr.strip() or r.stdout.strip() or f"código {r.returncode}")[-600:]
             registar_uso(None, time.time() - inicio, msg)
@@ -240,9 +249,9 @@ def quota_google(agy: str = "") -> str:
     return txt or f"O agy terminou sem texto (código {r.returncode})."
 
 
-def arrancar(modelo: str = "", agy: str = "") -> str:
+def arrancar(modelo: str = "", agy: str = "", esforco: str = "low") -> str:
     """Arranca a ponte numa thread (porta livre em 127.0.0.1) e devolve o endereço base para o motor."""
-    ponte = _Ponte(modelo, agy)
+    ponte = _Ponte(modelo, agy, esforco)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _handler(ponte))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{srv.server_address[1]}/v1"

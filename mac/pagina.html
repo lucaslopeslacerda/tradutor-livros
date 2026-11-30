@@ -384,7 +384,7 @@ function cartaoUso(titulo, d) {
   return `<div style="flex:1;min-width:200px;border:1px solid var(--line);border-radius:10px;padding:10px 12px">
     <div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.04em">${titulo}</div>
     <div style="font-size:22px;font-weight:700">${fmtTok(d.total)} <span style="font-size:13px;font-weight:400" class="muted">tokens</span></div>
-    <div class="muted" style="font-size:12px">${d.pedidos} pedidos · entrada ${fmtTok(d.in)} · saída ${fmtTok(d.out + d.think)}${d.quota ? ` · <span style="color:var(--danger)">${d.quota}× quota esgotada</span>` : ""}${d.erros && !d.quota ? ` · ${d.erros} com erro` : ""}</div></div>`;
+    <div class="muted" style="font-size:12px">${d.pedidos} pedidos · entrada ${fmtTok(d.in)} · tradução ${fmtTok(d.out)} · raciocínio ${fmtTok(d.think)}${d.quota ? ` · <span style="color:var(--danger)">${d.quota}× quota esgotada</span>` : ""}${d.erros && !d.quota ? ` · ${d.erros} com erro` : ""}</div></div>`;
 }
 async function abrirUso() {
   const u = await api("/api/uso");
