@@ -39,7 +39,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-30.1"
+VERSAO = "2026-11-30.2"
 COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
@@ -232,7 +232,8 @@ def correr_motor(e: dict, p: dict) -> None:
     # o motor escreve muito no stderr: vai para um ficheiro (um PIPE por ler enche e bloqueia o motor)
     registo_motor = d / "partes" / f"{p['n']:03d}.log"
     logf = open(registo_motor, "w")
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=logf, text=True, cwd=str(AQUI))
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=logf, text=True, cwd=str(AQUI),
+                            env=dict(os.environ, TRADUTOR_LIVRO=e["id"], TRADUTOR_PASTA=str(PASTA)))
     processo_atual[e["id"]] = proc
     erro, ficheiro = "", ""
     for linha in proc.stdout:
@@ -425,6 +426,53 @@ def get_config():
     return {"versao": VERSAO, "drive": str(drv) if drv else "", "colab_url": COLAB_URL, "tem_gemini": bool(c["chave_gemini"]), "tem_deepseek": bool(c["chave_deepseek"]),
             "tem_agy": tem_agy(), "modelo_agy": c["modelo_agy"],
             "modelo_gemini": c["modelo_gemini"], "pasta": str(PASTA), "glossario": GLOSSARIO.exists()}
+
+
+# ----------------------------------------------------------------------------- consumo (Antigravity CLI)
+def resumo_uso(dias: int = 7) -> dict:
+    """Junta o registo da ponte (uso-agy.jsonl) por dia: pedidos, tokens e pausas por quota."""
+    f = PASTA / "uso-agy.jsonl"
+    hoje = time.strftime("%Y-%m-%d")
+    lim = time.time() - (dias + 1) * 86400
+    por_dia: dict[str, dict] = {}
+    for d in range(dias - 1, -1, -1):
+        k = time.strftime("%Y-%m-%d", time.localtime(time.time() - d * 86400))
+        por_dia[k] = {"dia": k, "pedidos": 0, "erros": 0, "quota": 0, "in": 0, "out": 0, "think": 0, "total": 0, "seg": 0.0}
+    if f.exists():
+        for linha in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+            try:
+                x = json.loads(linha)
+            except Exception:
+                continue
+            if x.get("t", 0) < lim:
+                continue
+            k = time.strftime("%Y-%m-%d", time.localtime(x["t"]))
+            if k not in por_dia:
+                continue
+            d = por_dia[k]
+            d["pedidos"] += 1
+            d["erros"] += 0 if x.get("ok") else 1
+            d["quota"] += 1 if x.get("quota") else 0
+            for c in ("in", "out", "think", "total"):
+                d[c] += int(x.get(c) or 0)
+            d["seg"] += float(x.get("seg") or 0)
+    lista = list(por_dia.values())
+    soma = {c: sum(d[c] for d in lista) for c in ("pedidos", "erros", "quota", "in", "out", "think", "total")}
+    return {"hoje": por_dia.get(hoje), "semana": soma, "dias": lista}
+
+
+@app.get("/api/uso")
+def get_uso():
+    return resumo_uso()
+
+
+@app.get("/api/uso/google")
+def get_uso_google():
+    try:
+        from agy_ponte import quota_google
+        return {"texto": quota_google()}
+    except Exception as err:  # noqa: BLE001
+        return {"texto": f"{type(err).__name__}: {err}"}
 
 
 @app.post("/api/config")

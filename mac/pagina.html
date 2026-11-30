@@ -75,7 +75,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 <body>
 <header>
   <h1>📚 Tradutor de Livros <small class="muted" id="versao" style="font-size:12px;font-weight:400"></small></h1>
-  <button class="btn" id="btDef">⚙ Definições</button>
+  <span style="display:flex;gap:8px"><button class="btn" id="btUso" title="Consumo do Antigravity CLI (subscrição Google AI Pro)">📊 Consumo</button>
+  <button class="btn" id="btDef">⚙ Definições</button></span>
 </header>
 <div class="wrap">
   <aside>
@@ -96,6 +97,18 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   <p class="muted" id="cCliEstado" style="font-size:12px;margin:4px 0 0"></p>
   <p class="muted" style="font-size:12px">Deixa uma chave em branco para manter a que está guardada.</p>
   <div class="linha" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="defFechar">Fechar</button><button class="btn primary" id="defGuardar">Guardar</button></div>
+</div></dialog>
+
+<dialog id="dlgUso"><div class="dlg" style="max-width:640px">
+  <h3 style="margin-top:0">Consumo do Antigravity CLI</h3>
+  <p class="muted" style="font-size:13px;margin-top:0">O que o tradutor gastou da tua subscrição Google AI Pro. Conta só as traduções feitas com o serviço «Antigravity CLI» neste Mac.</p>
+  <div id="usoResumo"></div>
+  <div id="usoDias" style="margin-top:12px"></div>
+  <h4 style="margin:16px 0 6px">Quota da conta (Google)</h4>
+  <p class="muted" style="font-size:12px;margin:0 0 6px">Pergunta ao agy quanto resta da quota da tua conta (o mesmo que <code>/usage</code>). Inclui o que usares fora do tradutor.</p>
+  <div class="linha"><button class="btn" id="usoGoogle">Ver quota no Google</button></div>
+  <pre class="reg" id="usoGoogleTxt" style="display:none;white-space:pre-wrap;max-height:240px;overflow:auto"></pre>
+  <div class="linha" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="usoFechar">Fechar</button></div>
 </div></dialog>
 
 <script>
@@ -362,6 +375,36 @@ $("#defGuardar").onclick = async () => {
   if ($("#cGem").value.trim()) b.chave_gemini = $("#cGem").value.trim();
   if ($("#cDs").value.trim()) b.chave_deepseek = $("#cDs").value.trim();
   cfg = await post("/api/config", b); $("#dlgDef").close();
+};
+
+/* ---------- consumo ---------- */
+const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " M" : n >= 1e3 ? Math.round(n / 1e3) + " mil" : String(n);
+const DIAS_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+function cartaoUso(titulo, d) {
+  return `<div style="flex:1;min-width:200px;border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+    <div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.04em">${titulo}</div>
+    <div style="font-size:22px;font-weight:700">${fmtTok(d.total)} <span style="font-size:13px;font-weight:400" class="muted">tokens</span></div>
+    <div class="muted" style="font-size:12px">${d.pedidos} pedidos · entrada ${fmtTok(d.in)} · saída ${fmtTok(d.out + d.think)}${d.quota ? ` · <span style="color:var(--danger)">${d.quota}× quota esgotada</span>` : ""}${d.erros && !d.quota ? ` · ${d.erros} com erro` : ""}</div></div>`;
+}
+async function abrirUso() {
+  const u = await api("/api/uso");
+  $("#usoResumo").innerHTML = `<div class="linha" style="gap:10px;align-items:stretch">${cartaoUso("Hoje", u.hoje)}${cartaoUso("Últimos 7 dias", u.semana)}</div>`;
+  const max = Math.max(1, ...u.dias.map(d => d.total));
+  $("#usoDias").innerHTML = u.dias.map(d => { const dt = new Date(d.dia + "T12:00:00"), pct = Math.round(100 * d.total / max);
+    return `<div style="display:grid;grid-template-columns:70px 1fr 110px;gap:8px;align-items:center;font-size:13px;margin:3px 0">
+      <span>${DIAS_SEM[dt.getDay()]} ${d.dia.slice(8)}/${d.dia.slice(5, 7)}</span>
+      <span style="background:var(--line);border-radius:5px;height:10px;overflow:hidden"><span style="display:block;height:100%;width:${pct}%;background:${d.quota ? "var(--danger)" : "var(--accent, #2b6cb0)"}"></span></span>
+      <span class="muted" style="text-align:right">${d.pedidos ? fmtTok(d.total) + " · " + d.pedidos + " ped." : "—"}</span></div>`; }).join("");
+  $("#usoGoogleTxt").style.display = "none";
+  $("#dlgUso").showModal();
+}
+$("#btUso").onclick = abrirUso;
+$("#usoFechar").onclick = () => $("#dlgUso").close();
+$("#usoGoogle").onclick = async () => {
+  const b = $("#usoGoogle"), t = $("#usoGoogleTxt");
+  b.disabled = true; b.textContent = "A perguntar ao agy…"; t.style.display = "block"; t.textContent = "…";
+  try { t.textContent = (await api("/api/uso/google")).texto; } catch (e) { t.textContent = "Não consegui: " + e.message; }
+  b.disabled = false; b.textContent = "Ver quota no Google";
 };
 
 /* ---------- atualizar sozinho ---------- */

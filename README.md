@@ -51,6 +51,8 @@ vários parágrafos por pedido, por isso um livro gasta centenas de pedidos e n�
 `agy -p … --output-format json --mode default --sandbox` numa pasta vazia (o agente não mexe nos teus ficheiros).
 Quando a quota acaba, o livro fica em pausa e retoma sozinho mais tarde. Em Definições podes fixar o modelo
 (vazio = o que o agy escolher; a lista sai de `agy models`).
+O botão **📊 Consumo** mostra o que o tradutor gastou hoje e nos últimos 7 dias (pedidos e tokens de entrada e saída, registados
+em `~/Tradutor de Livros/uso-agy.jsonl`) e, em «Ver quota no Google», o estado da quota da conta (`agy -p /usage`).
 
 **Onde traduzir:** neste Mac ou no **Google Colab**. No Colab, o Mac põe as partes no Google Drive
 (`TradutorLivros/<livro>/`), o caderno [`Tradutor_Colab.ipynb`](https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb)

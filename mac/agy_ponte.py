@@ -26,6 +26,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 TEMPO_MAX = 300           # segundos por pedido
+# registo do consumo (uma linha JSON por pedido), lido pelo servidor para o painel «Consumo»
+USO = Path(os.environ.get("TRADUTOR_USO", Path(os.environ.get("TRADUTOR_PASTA", Path.home() / "Tradutor de Livros")) / "uso-agy.jsonl"))
+_trinco_uso = threading.Lock()
 EM_SIMULTANEO = 2         # pedidos ao Gemini CLI ao mesmo tempo
 ERRO_QUOTA = re.compile(r"\b429\b|quota|RESOURCE_EXHAUSTED|rate.?limit|too many requests|exhausted", re.I)
 # O agy é um agente de programação; estas instruções vão no início de cada pedido para ele só traduzir.
@@ -81,17 +84,36 @@ def montar_prompt(mensagens: list[dict], quer_json: bool) -> str:
     return "\n\n".join(partes)
 
 
-def limpar(saida: str, quer_json: bool) -> str:
-    """Lê o envelope JSON do agy ({"status", "response", "error", …}) e devolve só o texto da resposta."""
-    env = None
+def envelope(saida: str) -> dict | None:
+    """O envelope JSON do agy ({"status", "response", "error", "usage", …}): a última linha que seja JSON."""
     for linha in reversed(saida.strip().splitlines()):
         linha = linha.strip()
         if linha.startswith("{"):
             try:
-                env = json.loads(linha)
-                break
+                return json.loads(linha)
             except json.JSONDecodeError:
                 continue
+    return None
+
+
+def registar_uso(env: dict | None, segundos: float, erro: str = "") -> None:
+    u = (env or {}).get("usage") or {}
+    linha = {"t": round(time.time()), "ok": not erro, "in": int(u.get("input_tokens") or 0),
+             "out": int(u.get("output_tokens") or 0), "think": int(u.get("thinking_tokens") or 0),
+             "cache": int(u.get("cache_read_tokens") or 0), "total": int(u.get("total_tokens") or 0),
+             "seg": round(float((env or {}).get("duration_seconds") or segundos), 1),
+             "quota": bool(erro and ERRO_QUOTA.search(erro)), "livro": os.environ.get("TRADUTOR_LIVRO", "")}
+    try:
+        USO.parent.mkdir(parents=True, exist_ok=True)
+        with _trinco_uso, open(USO, "a", encoding="utf-8") as f:
+            f.write(json.dumps(linha) + "\n")
+    except Exception:
+        pass  # o registo nunca pode travar a tradução
+
+
+def limpar(saida: str, quer_json: bool) -> str:
+    """Lê o envelope JSON do agy e devolve só o texto da resposta."""
+    env = envelope(saida)
     if env is None:
         txt = saida.strip()
     else:
@@ -125,15 +147,28 @@ class _Ponte:
                "--print-timeout", f"{TEMPO_MAX}s"]
         if self.modelo:
             cmd += ["--model", self.modelo]
+        inicio = time.time()
         with self.vez:
             self.pedidos += 1
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=TEMPO_MAX + 20, cwd=str(self.pasta),
-                               env=_ambiente(self.agy))
-        if r.returncode != 0 and not r.stdout.strip().startswith("{"):
+            try:
+                r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", timeout=TEMPO_MAX + 20, cwd=str(self.pasta),
+                                   env=_ambiente(self.agy))
+            except subprocess.TimeoutExpired:
+                registar_uso(None, time.time() - inicio, "tempo esgotado")
+                raise
+        env = envelope(r.stdout)
+        if r.returncode != 0 and env is None:
             msg = (r.stderr.strip() or r.stdout.strip() or f"código {r.returncode}")[-600:]
+            registar_uso(None, time.time() - inicio, msg)
             raise RuntimeError(msg)
-        return limpar(r.stdout, quer_json)
+        try:
+            texto = limpar(r.stdout, quer_json)
+        except Exception as e:
+            registar_uso(env, time.time() - inicio, str(e))
+            raise
+        registar_uso(env, time.time() - inicio)
+        return texto
 
 
 def _handler(ponte: _Ponte):
@@ -188,6 +223,23 @@ def _handler(ponte: _Ponte):
     return H
 
 
+def quota_google(agy: str = "") -> str:
+    """Pergunta ao agy o estado da quota da conta (comando /usage). Não gasta pedidos ao modelo."""
+    agy = agy or encontrar_agy()
+    if not agy:
+        return "Antigravity CLI não instalado."
+    pasta = tempfile.mkdtemp(prefix="tradutor-agy-uso-")
+    try:
+        r = subprocess.run([agy, "-p", "/usage"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=60, cwd=pasta, env=_ambiente(agy))
+    except subprocess.TimeoutExpired:
+        return "O agy não respondeu em 60 s."
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+    txt = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", (r.stdout or "") + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
+    return txt or f"O agy terminou sem texto (código {r.returncode})."
+
+
 def arrancar(modelo: str = "", agy: str = "") -> str:
     """Arranca a ponte numa thread (porta livre em 127.0.0.1) e devolve o endereço base para o motor."""
     ponte = _Ponte(modelo, agy)
@@ -198,6 +250,9 @@ def arrancar(modelo: str = "", agy: str = "") -> str:
 
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "uso":  # quota da conta, como o comando /usage do agy
+        print(quota_google())
+        raise SystemExit(0)
     url = arrancar(sys.argv[1] if len(sys.argv) > 1 else "")
     print(f"Ponte do Antigravity CLI em {url} (Ctrl+C para sair)")
     try:
