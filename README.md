@@ -36,18 +36,21 @@ Cria a app **Tradutor de Livros** em `~/Applications`. Os livros ficam em `~/Tra
 5. **Unir:** junta as partes; pré-visualizar e aprovar.
 6. **OCR e ligações:** OCR (reconhecimento de texto do macOS) nas páginas digitalizadas, cada linha do índice passa a ligar à sua página e o PDF ganha marcadores traduzidos.
 
-**Traduzir com a subscrição Google AI Pro (Gemini CLI):** em «Livro traduzido por», escolhe **Gemini CLI**.
-O tradutor passa os pedidos ao [Gemini CLI](https://github.com/google-gemini/gemini-cli), que usa a tua sessão Google e
-a quota da subscrição, sem chave da API e sem custo extra. Só funciona neste Mac. Preparar uma vez, no Terminal:
+**Traduzir com a subscrição Google AI Pro (Antigravity CLI):** em «Livro traduzido por», escolhe **Antigravity CLI**.
+O tradutor passa os pedidos ao [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`), que usa a tua
+sessão Google e a quota da subscrição, sem chave da API e sem custo extra. Só funciona neste Mac.
+(O Gemini CLI deixou de servir contas pessoais e Google AI Pro a 18/06/2026; o `agy` é o sucessor.) Preparar uma vez, no Terminal:
 
 ```bash
-brew install gemini-cli
-gemini        # escolhe «Login with Google» com a conta que tem o Google AI Pro; depois sai com /quit
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy           # entra com a conta Google que tem o Google AI Pro; depois sai
 ```
 
-Como funciona: `gemini_ponte.py` arranca uma ponte local (127.0.0.1, formato «OpenAI compatível») e o motor envia
-vários parágrafos por pedido, por isso um livro gasta centenas de pedidos e não milhares. A quota do Gemini CLI é diária:
-quando acaba, o livro fica em pausa e retoma sozinho mais tarde. Em Definições podes fixar o modelo (vazio = o que o CLI escolher).
+Como funciona: `agy_ponte.py` arranca uma ponte local (127.0.0.1, formato «OpenAI compatível») e o motor envia
+vários parágrafos por pedido, por isso um livro gasta centenas de pedidos e não milhares. Cada pedido corre
+`agy -p … --output-format json --mode default --sandbox` numa pasta vazia (o agente não mexe nos teus ficheiros).
+Quando a quota acaba, o livro fica em pausa e retoma sozinho mais tarde. Em Definições podes fixar o modelo
+(vazio = o que o agy escolher; a lista sai de `agy models`).
 
 **Onde traduzir:** neste Mac ou no **Google Colab**. No Colab, o Mac põe as partes no Google Drive
 (`TradutorLivros/<livro>/`), o caderno [`Tradutor_Colab.ipynb`](https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb)
@@ -55,7 +58,7 @@ traduz cada parte nos servidores da Google (`colab_trabalhador.py`) e o Mac cont
 Precisa da app Google Drive para computador.
 
 Ficheiros: `servidor.py` (servidor local e etapas), `remoto.py` (troca de partes com o Colab pelo Drive), `livro.py` (índice, divisão, união, OCR, ligações),
-`motor.py` (traduz uma parte com o PDFMathTranslate-next), `gemini_ponte.py` (ponte para o Gemini CLI), `pagina.html` (interface),
+`motor.py` (traduz uma parte com o PDFMathTranslate-next), `agy_ponte.py` (ponte para o Antigravity CLI), `pagina.html` (interface),
 `glossario-eletrotecnia.csv`, `instalar.sh`, `abrir.sh`. Testes sem internet: `TRADUTOR_FALSO=1 python servidor.py`.
 
 ## Estrutura

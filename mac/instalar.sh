@@ -20,7 +20,7 @@ echo "-> A instalar o motor (PDFMathTranslate-next) e o OCR do macOS"
 
 echo "-> A descarregar o Tradutor"
 mkdir -p "$DIR"
-for f in servidor.py livro.py motor.py remoto.py gemini_ponte.py pagina.html glossario-eletrotecnia.csv abrir.sh; do
+for f in servidor.py livro.py motor.py remoto.py agy_ponte.py pagina.html glossario-eletrotecnia.csv abrir.sh; do
   curl -fsSL "$BASE/$f?v=$(date +%s)" -o "$DIR/$f"
 done
 chmod +x "$DIR/abrir.sh"
@@ -36,10 +36,10 @@ mkdir -p "$HOME/Applications"
 rm -rf "$APP"
 osacompile -o "$APP" -e 'do shell script "/bin/bash \"$HOME/.tradutor-livros/abrir.sh\" > /dev/null 2>&1 &"'
 
-if ! command -v gemini >/dev/null && [ ! -x /opt/homebrew/bin/gemini ] && [ ! -x /usr/local/bin/gemini ]; then
+if ! command -v agy >/dev/null && [ ! -x "$HOME/.local/bin/agy" ]; then
   echo
-  echo "Opcional: para traduzir com a tua subscrição Google AI Pro (serviço «Gemini CLI»), instala o Gemini CLI:"
-  echo "   brew install gemini-cli   e depois corre   gemini   uma vez para entrares com a conta Google."
+  echo "Opcional: para traduzir com a tua subscrição Google AI Pro (serviço «Antigravity CLI»), instala o agy:"
+  echo "   curl -fsSL https://antigravity.google/cli/install.sh | bash   e depois corre   agy   uma vez para entrares com a conta Google."
 fi
 
 echo

@@ -1,14 +1,15 @@
-"""Ponte local entre o motor (PDFMathTranslate-next) e o Gemini CLI.
+"""Ponte local entre o motor (PDFMathTranslate-next) e o Antigravity CLI (`agy`).
 
 O motor fala o formato «OpenAI compatível» (POST /v1/chat/completions). Esta ponte recebe esses pedidos
-em 127.0.0.1 e passa cada um ao Gemini CLI (`gemini`), que usa a sessão Google do utilizador e, por isso,
-a quota da subscrição Google AI Pro em vez de uma chave da API.
+em 127.0.0.1 e passa cada um ao Antigravity CLI em modo headless (`agy -p … --output-format json`), que usa
+a sessão Google do utilizador e, por isso, a quota da subscrição Google AI Pro em vez de uma chave da API.
+(O Gemini CLI deixou de servir contas pessoais e Google AI Pro a 18/06/2026; o sucessor é o `agy`.)
 
 O motor envia vários parágrafos por pedido (modo LLM), por isso um livro gasta centenas de pedidos e não
 milhares. Quando a quota acaba, a ponte responde 429 e o servidor do tradutor põe o livro em pausa.
 
-Uso no motor:   from gemini_ponte import arrancar; url = arrancar(modelo="")   # devolve http://127.0.0.1:PORTA/v1
-Teste à mão:    python gemini_ponte.py            # arranca e mostra o endereço
+Uso no motor:   from agy_ponte import arrancar; url = arrancar(modelo="")   # devolve http://127.0.0.1:PORTA/v1
+Teste à mão:    python agy_ponte.py            # arranca e mostra o endereço
 """
 from __future__ import annotations
 
@@ -27,9 +28,7 @@ from pathlib import Path
 TEMPO_MAX = 300           # segundos por pedido
 EM_SIMULTANEO = 2         # pedidos ao Gemini CLI ao mesmo tempo
 ERRO_QUOTA = re.compile(r"\b429\b|quota|RESOURCE_EXHAUSTED|rate.?limit|too many requests|exhausted", re.I)
-RUIDO = re.compile(r"^(Loaded cached credentials\.?|Data collection is disabled\.?)\s*$", re.I | re.M)
-
-# Instruções de sistema: o Gemini CLI é um agente de programação; para traduzir basta-lhe isto.
+# O agy é um agente de programação; estas instruções vão no início de cada pedido para ele só traduzir.
 SISTEMA = (
     "És um motor de tradução de livros técnicos. Segue exatamente as instruções do pedido e responde só "
     "com o resultado pedido (a tradução ou o JSON pedido), sem comentários, sem explicações, sem blocos de "
@@ -37,28 +36,26 @@ SISTEMA = (
 )
 
 
-def encontrar_gemini() -> str:
-    """Caminho do Gemini CLI. A app do Mac arranca sem o PATH do Terminal, por isso procura também nos
-    sítios onde o Homebrew, o npm e o nvm o instalam."""
-    achado = shutil.which("gemini")
+def encontrar_agy() -> str:
+    """Caminho do Antigravity CLI. A app do Mac arranca sem o PATH do Terminal, por isso procura também nos
+    sítios onde o instalador e o Homebrew o põem."""
+    achado = shutil.which("agy")
     if achado:
         return achado
     casa = Path.home()
-    candidatos = ["/opt/homebrew/bin/gemini", "/usr/local/bin/gemini", str(casa / ".npm-global/bin/gemini"),
-                  str(casa / ".local/bin/gemini"), str(casa / ".volta/bin/gemini")]
-    candidatos += sorted(glob.glob(str(casa / ".nvm/versions/node/*/bin/gemini")), reverse=True)
+    candidatos = [str(casa / ".local/bin/agy"), str(casa / ".antigravity/bin/agy"), str(casa / ".agy/bin/agy"),
+                  "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
+    candidatos += sorted(glob.glob(str(casa / ".antigravity*/**/bin/agy"), recursive=True))
     for c in candidatos:
         if os.path.isfile(c) and os.access(c, os.X_OK):
             return c
     return ""
 
 
-def _ambiente(gemini: str, pasta: Path) -> dict:
+def _ambiente(agy: str) -> dict:
     env = dict(os.environ)
-    # o `gemini` é um script de Node: a pasta dele (e a do Homebrew) tem de estar no PATH para achar o `node`
-    extra = [str(Path(gemini).parent), "/opt/homebrew/bin", "/usr/local/bin"]
+    extra = [str(Path(agy).parent), "/opt/homebrew/bin", "/usr/local/bin"]
     env["PATH"] = os.pathsep.join(extra + [env.get("PATH", "/usr/bin:/bin")])
-    env["GEMINI_SYSTEM_MD"] = str(pasta / "sistema.md")  # troca as instruções de agente pelas de tradutor
     env.setdefault("NO_COLOR", "1")
     return env
 
@@ -72,7 +69,7 @@ def _texto(conteudo) -> str:
 
 
 def montar_prompt(mensagens: list[dict], quer_json: bool) -> str:
-    partes = []
+    partes = [SISTEMA]
     for m in mensagens:
         t = _texto(m.get("content")).strip()
         if not t:
@@ -85,45 +82,55 @@ def montar_prompt(mensagens: list[dict], quer_json: bool) -> str:
 
 
 def limpar(saida: str, quer_json: bool) -> str:
-    """Tira o que o CLI escreve à volta da resposta (formato JSON do CLI, avisos, blocos de código)."""
-    txt = saida.strip()
-    try:
-        d = json.loads(txt)
-        if isinstance(d, dict) and "response" in d:
-            txt = str(d.get("response") or "")
-        elif isinstance(d, dict) and d.get("error"):
-            raise RuntimeError(json.dumps(d["error"], ensure_ascii=False)[:400])
-    except json.JSONDecodeError:
-        txt = RUIDO.sub("", txt).strip()
+    """Lê o envelope JSON do agy ({"status", "response", "error", …}) e devolve só o texto da resposta."""
+    env = None
+    for linha in reversed(saida.strip().splitlines()):
+        linha = linha.strip()
+        if linha.startswith("{"):
+            try:
+                env = json.loads(linha)
+                break
+            except json.JSONDecodeError:
+                continue
+    if env is None:
+        txt = saida.strip()
+    else:
+        if str(env.get("status", "SUCCESS")).upper() != "SUCCESS" or env.get("error"):
+            raise RuntimeError(f"{env.get('status', 'ERROR')}: {env.get('error') or 'sem resposta'}"[:500])
+        txt = str(env.get("response") or "")
     if quer_json:
-        m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", txt, re.S)
+        m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", txt.strip(), re.S)
         if m:
             txt = m.group(1)
+    if not txt.strip():
+        raise RuntimeError("O Antigravity CLI devolveu uma resposta vazia.")
     return txt.strip()
 
 
 class _Ponte:
-    def __init__(self, modelo: str = "", gemini: str = ""):
-        self.gemini = gemini or encontrar_gemini()
-        if not self.gemini:
-            raise RuntimeError("Não encontrei o Gemini CLI. Instala-o (brew install gemini-cli) e corre "
-                               "`gemini` uma vez no Terminal para entrares com a tua conta Google.")
+    def __init__(self, modelo: str = "", agy: str = ""):
+        self.agy = agy or encontrar_agy()
+        if not self.agy:
+            raise RuntimeError("Não encontrei o Antigravity CLI (agy). No Terminal: "
+                               "curl -fsSL https://antigravity.google/cli/install.sh | bash  e depois corre  agy  "
+                               "uma vez para entrares com a tua conta Google.")
         self.modelo = modelo
-        self.pasta = Path(tempfile.mkdtemp(prefix="tradutor-gemini-"))  # pasta vazia: o agente não vê ficheiros teus
-        (self.pasta / "sistema.md").write_text(SISTEMA, encoding="utf-8")
+        self.pasta = Path(tempfile.mkdtemp(prefix="tradutor-agy-"))  # pasta vazia: o agente não vê ficheiros teus
         self.vez = threading.Semaphore(EM_SIMULTANEO)
         self.pedidos = 0
 
     def pedir(self, prompt: str, quer_json: bool) -> str:
-        cmd = [self.gemini, "--output-format", "json"]
+        # modo «default»: comandos e escritas ficam a pedir aprovação, que em headless é recusada; --sandbox por cima
+        cmd = [self.agy, "-p", prompt, "--output-format", "json", "--mode", "default", "--sandbox",
+               "--print-timeout", f"{TEMPO_MAX}s"]
         if self.modelo:
-            cmd += ["-m", self.modelo]
+            cmd += ["--model", self.modelo]
         with self.vez:
             self.pedidos += 1
-            r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=TEMPO_MAX, cwd=str(self.pasta),
-                               env=_ambiente(self.gemini, self.pasta))
-        if r.returncode != 0:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=TEMPO_MAX + 20, cwd=str(self.pasta),
+                               env=_ambiente(self.agy))
+        if r.returncode != 0 and not r.stdout.strip().startswith("{"):
             msg = (r.stderr.strip() or r.stdout.strip() or f"código {r.returncode}")[-600:]
             raise RuntimeError(msg)
         return limpar(r.stdout, quer_json)
@@ -144,7 +151,7 @@ def _handler(ponte: _Ponte):
 
         def do_GET(self):
             if self.path.rstrip("/").endswith("/models"):
-                self._responder(200, {"object": "list", "data": [{"id": ponte.modelo or "gemini-cli", "object": "model"}]})
+                self._responder(200, {"object": "list", "data": [{"id": ponte.modelo or "agy", "object": "model"}]})
             else:
                 self._responder(404, {"error": {"message": "não encontrado"}})
 
@@ -161,29 +168,29 @@ def _handler(ponte: _Ponte):
             try:
                 texto = ponte.pedir(montar_prompt(pedido.get("messages") or [], quer_json), quer_json)
             except subprocess.TimeoutExpired:
-                self._responder(504, {"error": {"message": f"O Gemini CLI não respondeu em {TEMPO_MAX} s."}})
+                self._responder(504, {"error": {"message": f"O Antigravity CLI não respondeu em {TEMPO_MAX} s."}})
                 return
             except Exception as e:  # noqa: BLE001
                 msg = str(e)
                 if ERRO_QUOTA.search(msg):
                     # 429: o cliente do motor trata como «abranda» e o servidor do tradutor põe o livro em pausa
-                    self._responder(429, {"error": {"message": "429 Too Many Requests (quota do Gemini CLI): " + msg[:300],
+                    self._responder(429, {"error": {"message": "429 Too Many Requests (quota do Antigravity): " + msg[:300],
                                                     "type": "rate_limit_exceeded"}})
                 else:
-                    self._responder(500, {"error": {"message": "Gemini CLI: " + msg[:400]}})
+                    self._responder(500, {"error": {"message": "Antigravity CLI: " + msg[:400]}})
                 return
             self._responder(200, {
-                "id": f"gemini-cli-{int(time.time() * 1000)}", "object": "chat.completion", "created": int(time.time()),
-                "model": ponte.modelo or "gemini-cli",
+                "id": f"agy-{int(time.time() * 1000)}", "object": "chat.completion", "created": int(time.time()),
+                "model": ponte.modelo or "agy",
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": texto}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             })
     return H
 
 
-def arrancar(modelo: str = "", gemini: str = "") -> str:
+def arrancar(modelo: str = "", agy: str = "") -> str:
     """Arranca a ponte numa thread (porta livre em 127.0.0.1) e devolve o endereço base para o motor."""
-    ponte = _Ponte(modelo, gemini)
+    ponte = _Ponte(modelo, agy)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _handler(ponte))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{srv.server_address[1]}/v1"
@@ -192,7 +199,7 @@ def arrancar(modelo: str = "", gemini: str = "") -> str:
 if __name__ == "__main__":
     import sys
     url = arrancar(sys.argv[1] if len(sys.argv) > 1 else "")
-    print(f"Ponte do Gemini CLI em {url} (Ctrl+C para sair)")
+    print(f"Ponte do Antigravity CLI em {url} (Ctrl+C para sair)")
     try:
         while True:
             time.sleep(3600)
