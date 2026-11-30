@@ -2,7 +2,7 @@
 em linhas JSON no stdout. O servidor corre isto num processo à parte para cada parte:
 se uma parte falhar, só essa falha.
 
-Uso: python motor.py ENTRADA.pdf PASTA_SAIDA --servico siliconflowfree --de en --para pt
+Uso: python motor.py ENTRADA.pdf PASTA_SAIDA --servico siliconflowfree|google|bing|gemini|deepseek|geminicli --de en --para pt
                      [--chave CHAVE] [--glossario ficheiro.csv]
 """
 from __future__ import annotations
@@ -27,6 +27,9 @@ SERVICOS = {
     "bing": ("--bing", None),
     "gemini": ("--gemini", "--gemini-api-key"),
     "deepseek": ("--deepseek", "--deepseek-api-key"),
+    # Gemini CLI: o motor fala «OpenAI compatível» com a ponte local (gemini_ponte.py), que usa a sessão
+    # Google do utilizador (quota da subscrição Google AI Pro), sem chave da API
+    "geminicli": ("--openaicompatible", None),
 }
 
 
@@ -140,6 +143,12 @@ def argumentos(a) -> list[str]:
         args += [flag_chave, a.chave]
     if a.servico == "gemini" and a.modelo:
         args += ["--gemini-model", a.modelo]
+    if a.servico == "geminicli":
+        args += ["--openai-compatible-base-url", a.base_url or "http://127.0.0.1:9/v1",
+                 "--openai-compatible-api-key", "local", "--openai-compatible-model", a.modelo or "gemini-cli",
+                 "--openai-compatible-timeout", "300",
+                 # o CLI demora alguns segundos por pedido e a quota é diária: poucos pedidos de cada vez
+                 "--qps", "1", "--pool-max-workers", "2"]
     if a.servico not in ("google", "bing") and a.glossario_livro:
         args += ["--save-auto-extracted-glossary"]  # termos novos ficam guardados para as partes seguintes
     # páginas digitalizadas: se o livro for sobretudo imagens, o motor usa OCR para as conseguir traduzir
@@ -204,6 +213,15 @@ def main():
     p.add_argument("--estilos", action="store_true", help="manter itálicos/negritos dentro das frases")
     p.add_argument("--so-argumentos", action="store_true", help="mostra os argumentos e sai (para testes)")
     a = p.parse_args()
+    a.base_url = ""
+    if a.servico == "geminicli" and not a.so_argumentos:
+        try:
+            from gemini_ponte import arrancar
+            a.base_url = arrancar(a.modelo)
+        except Exception as e:  # noqa: BLE001
+            dizer(tipo="erro", texto=str(e))
+            return 1
+        dizer(tipo="etapa", texto="Ligado ao Gemini CLI (subscrição Google)")
     a.saida.mkdir(parents=True, exist_ok=True)
     if a.glossario_livro:
         a.glossario = juntar_glossario(a.glossario, a.glossario_livro, a.saida / "glossario-usado.csv") or a.glossario

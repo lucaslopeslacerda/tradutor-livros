@@ -36,13 +36,26 @@ Cria a app **Tradutor de Livros** em `~/Applications`. Os livros ficam em `~/Tra
 5. **Unir:** junta as partes; pré-visualizar e aprovar.
 6. **OCR e ligações:** OCR (reconhecimento de texto do macOS) nas páginas digitalizadas, cada linha do índice passa a ligar à sua página e o PDF ganha marcadores traduzidos.
 
+**Traduzir com a subscrição Google AI Pro (Gemini CLI):** em «Livro traduzido por», escolhe **Gemini CLI**.
+O tradutor passa os pedidos ao [Gemini CLI](https://github.com/google-gemini/gemini-cli), que usa a tua sessão Google e
+a quota da subscrição, sem chave da API e sem custo extra. Só funciona neste Mac. Preparar uma vez, no Terminal:
+
+```bash
+brew install gemini-cli
+gemini        # escolhe «Login with Google» com a conta que tem o Google AI Pro; depois sai com /quit
+```
+
+Como funciona: `gemini_ponte.py` arranca uma ponte local (127.0.0.1, formato «OpenAI compatível») e o motor envia
+vários parágrafos por pedido, por isso um livro gasta centenas de pedidos e não milhares. A quota do Gemini CLI é diária:
+quando acaba, o livro fica em pausa e retoma sozinho mais tarde. Em Definições podes fixar o modelo (vazio = o que o CLI escolher).
+
 **Onde traduzir:** neste Mac ou no **Google Colab**. No Colab, o Mac põe as partes no Google Drive
 (`TradutorLivros/<livro>/`), o caderno [`Tradutor_Colab.ipynb`](https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb)
 traduz cada parte nos servidores da Google (`colab_trabalhador.py`) e o Mac continua o resto (aprovação, união, OCR).
 Precisa da app Google Drive para computador.
 
 Ficheiros: `servidor.py` (servidor local e etapas), `remoto.py` (troca de partes com o Colab pelo Drive), `livro.py` (índice, divisão, união, OCR, ligações),
-`motor.py` (traduz uma parte com o PDFMathTranslate-next), `pagina.html` (interface),
+`motor.py` (traduz uma parte com o PDFMathTranslate-next), `gemini_ponte.py` (ponte para o Gemini CLI), `pagina.html` (interface),
 `glossario-eletrotecnia.csv`, `instalar.sh`, `abrir.sh`. Testes sem internet: `TRADUTOR_FALSO=1 python servidor.py`.
 
 ## Estrutura

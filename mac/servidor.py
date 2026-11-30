@@ -39,7 +39,7 @@ CONFIG = PASTA / "config.json"
 GLOSSARIO = AQUI / "glossario-eletrotecnia.csv"
 FALSO = bool(os.environ.get("TRADUTOR_FALSO"))  # testes: não chama a internet
 PORTA = int(os.environ.get("TRADUTOR_PORTA", "8765"))
-VERSAO = "2026-11-29.13"
+VERSAO = "2026-11-30.1"
 COLAB_URL = "https://colab.research.google.com/github/lucaslopeslacerda/tradutor-livros/blob/main/mac/Tradutor_Colab.ipynb"
 
 trinco = threading.RLock()
@@ -56,7 +56,16 @@ def ler_config() -> dict:
     c.setdefault("chave_gemini", "")
     c.setdefault("chave_deepseek", "")
     c.setdefault("modelo_gemini", "gemini-3.8-flash")
+    c.setdefault("modelo_gemini_cli", "")  # vazio = o modelo que o Gemini CLI escolher
     return c
+
+
+def tem_gemini_cli() -> bool:
+    try:
+        from gemini_ponte import encontrar_gemini
+        return bool(encontrar_gemini())
+    except Exception:
+        return False
 
 
 def pasta_livro(lid: str) -> Path:
@@ -131,7 +140,7 @@ def passo_indice(e: dict) -> None:
     ents = e["info"]["entradas"]
     titulos = list(dict.fromkeys(x["titulo"] for x in ents))
     esquema = list(dict.fromkeys(t for _, t, _ in e["info"]["esquema"]))
-    nomes = {"gemini": "o Gemini", "google": "o Google Tradutor", "siliconflowfree": "o SiliconFlowFree"}
+    nomes = {"gemini": "o Gemini", "google": "o Google Tradutor", "siliconflowfree": "o SiliconFlowFree", "geminicli": "o Gemini CLI"}
     registar(e, f"A traduzir o índice ({len(titulos)} linhas) e {len(esquema)} marcadores com "
                 f"{nomes.get(e['opcoes']['via_indice'], e['opcoes']['via_indice'])}.")
     gravar(e)
@@ -208,6 +217,8 @@ def correr_motor(e: dict, p: dict) -> None:
             cmd += ["--chave", c["chave_gemini"], "--modelo", c["modelo_gemini"]]
         if o["servico"] == "deepseek":
             cmd += ["--chave", c["chave_deepseek"]]
+        if o["servico"] == "geminicli" and c["modelo_gemini_cli"]:
+            cmd += ["--modelo", c["modelo_gemini_cli"]]
         if o.get("glossario") and GLOSSARIO.exists():
             cmd += ["--glossario", str(GLOSSARIO)]
         cmd += ["--glossario-livro", str(d / "glossario-do-livro.csv")]
@@ -257,9 +268,10 @@ def correr_motor(e: dict, p: dict) -> None:
             p.update(estado="feito", pct=100, ficheiro=str(final), erro="")
             registar(e, f"Parte {p['n']} traduzida em {p['segundos']} s.")
             return
-    if re.search(r"\b429\b|Too Many Requests|/sorry/|rate.?limit", erro or "", re.I):
+    if re.search(r"\b429\b|Too Many Requests|/sorry/|rate.?limit|RESOURCE_EXHAUSTED", erro or "", re.I):
         # o serviço pediu para abrandar: a parte volta à fila e o livro espera antes de continuar
-        minutos = 45 if o["servico"] in ("google", "bing") else 10
+        # (no Gemini CLI é quase sempre a quota diária da subscrição: espera mais tempo)
+        minutos = 45 if o["servico"] in ("google", "bing") else 60 if o["servico"] == "geminicli" else 10
         e["espera_ate"] = time.time() + minutos * 60
         p.update(estado="pendente", pct=0, erro="", etapa="")
         registar(e, f"O serviço ({o['servico']}) pediu uma pausa (demasiados pedidos). Continua sozinho às "
@@ -411,6 +423,7 @@ def get_config():
     c = ler_config()
     drv = remoto.pasta_drive()
     return {"versao": VERSAO, "drive": str(drv) if drv else "", "colab_url": COLAB_URL, "tem_gemini": bool(c["chave_gemini"]), "tem_deepseek": bool(c["chave_deepseek"]),
+            "tem_gemini_cli": tem_gemini_cli(), "modelo_gemini_cli": c["modelo_gemini_cli"],
             "modelo_gemini": c["modelo_gemini"], "pasta": str(PASTA), "glossario": GLOSSARIO.exists()}
 
 
@@ -418,7 +431,7 @@ def get_config():
 async def set_config(req: Request):
     b = await req.json()
     c = ler_config()
-    for k in ("chave_gemini", "chave_deepseek", "modelo_gemini"):
+    for k in ("chave_gemini", "chave_deepseek", "modelo_gemini", "modelo_gemini_cli"):
         if k in b and b[k] is not None:
             c[k] = str(b[k]).strip()
     CONFIG.write_text(json.dumps(c, indent=1))
@@ -556,6 +569,9 @@ async def comecar(lid: str, req: Request):
             raise HTTPException(400, "Falta a chave do Gemini em Definições.")
         if o["servico"] == "deepseek" and not c["chave_deepseek"]:
             raise HTTPException(400, "Falta a chave do DeepSeek em Definições.")
+        if o["servico"] == "geminicli" and not tem_gemini_cli():
+            raise HTTPException(400, "Não encontrei o Gemini CLI neste Mac. No Terminal: brew install gemini-cli, "
+                                     "depois corre gemini uma vez e entra com a tua conta Google (a do Google AI Pro).")
         e["fase"] = "indice"
         registar(e, "Começou.")
         gravar(e)

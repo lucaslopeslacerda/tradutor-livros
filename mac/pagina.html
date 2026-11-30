@@ -92,6 +92,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   <label class="campo">Chave do Gemini (grátis em aistudio.google.com/apikey)<input id="cGem" type="password" autocomplete="off" placeholder="AIza…"></label>
   <label class="campo" style="margin-top:10px">Modelo do Gemini<input id="cGemMod" autocomplete="off" placeholder="gemini-3.8-flash"></label>
   <label class="campo" style="margin-top:10px">Chave do DeepSeek (pago, barato)<input id="cDs" type="password" autocomplete="off" placeholder="sk-…"></label>
+  <label class="campo" style="margin-top:10px">Modelo do Gemini CLI (vazio = o que o CLI escolher)<input id="cCliMod" type="text" autocomplete="off" placeholder="ex.: gemini-3.8-flash"></label>
+  <p class="muted" id="cCliEstado" style="font-size:12px;margin:4px 0 0"></p>
   <p class="muted" style="font-size:12px">Deixa uma chave em branco para manter a que está guardada.</p>
   <div class="linha" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="defFechar">Fechar</button><button class="btn primary" id="defGuardar">Guardar</button></div>
 </div></dialog>
@@ -106,7 +108,8 @@ const SERVICOS = {
   google: "Google Tradutor — grátis, sem chave (mais lento, faz pausas)",
   bing: "Bing — grátis, sem chave",
   gemini: "Gemini — chave grátis",
-  deepseek: "DeepSeek — pago, barato"
+  deepseek: "DeepSeek — pago, barato",
+  geminicli: "Gemini CLI — usa a tua subscrição Google AI Pro, sem chave (só neste Mac)"
 };
 const LINGUAS = {en:"Inglês", es:"Espanhol", fr:"Francês", de:"Alemão", it:"Italiano", pt:"Português"};
 const FASES = [["analisado","Analisar"],["indice","Índice"],["amostra_pronta","1.ª parte"],["traduzir","Traduzir"],["unido","Unir"],["concluido","OCR e ligações"]];
@@ -350,10 +353,12 @@ function enviar(f) {
 /* ---------- definições ---------- */
 $("#btDef").onclick = async () => { cfg = await api("/api/config"); $("#pastaCfg").textContent = cfg.pasta;
   $("#cGem").value = ""; $("#cDs").value = ""; $("#cGem").placeholder = cfg.tem_gemini ? "guardada ✓" : "AIza…"; $("#cDs").placeholder = cfg.tem_deepseek ? "guardada ✓" : "sk-…";
-  $("#cGemMod").value = cfg.modelo_gemini || ""; $("#dlgDef").showModal(); };
+  $("#cGemMod").value = cfg.modelo_gemini || ""; $("#cCliMod").value = cfg.modelo_gemini_cli || "";
+  $("#cCliEstado").textContent = cfg.tem_gemini_cli ? "Gemini CLI encontrado neste Mac ✓" : "Gemini CLI não instalado. No Terminal: brew install gemini-cli e depois gemini (entra com a conta Google).";
+  $("#dlgDef").showModal(); };
 $("#defFechar").onclick = () => $("#dlgDef").close();
 $("#defGuardar").onclick = async () => {
-  const b = {modelo_gemini: $("#cGemMod").value.trim() || "gemini-3.8-flash"};
+  const b = {modelo_gemini: $("#cGemMod").value.trim() || "gemini-3.8-flash", modelo_gemini_cli: $("#cCliMod").value.trim()};
   if ($("#cGem").value.trim()) b.chave_gemini = $("#cGem").value.trim();
   if ($("#cDs").value.trim()) b.chave_deepseek = $("#cDs").value.trim();
   cfg = await post("/api/config", b); $("#dlgDef").close();
