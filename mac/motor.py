@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -69,6 +70,113 @@ if _f and os.path.exists(_f):
     except Exception:
         pass
 '''
+
+
+# Correções da saída do Google/Bing de espanhol para português. O Google traduz palavra a palavra entre línguas
+# parecidas: «la gráfica» → «a gráfica» (em português é «o gráfico»), deixa falsos amigos («acotada», «asíntota»)
+# e pedaços curtos ficam em espanhol («ecuación», «Al completar»). (padrão, substituição), aplicados por ordem.
+_PART = r"(sugerid|desenhad|obtid|traçad|mostrad|representad|esboçad|localizad|dad|chamad|denominad|simétric|limitad|acotad|determinad|definid|descrit|tabelad|apresentad|indicad|construíd|deslocad|refletid|rodad)"
+CORRECOES_ES_PT = [
+    # «gráfica» (es) = «gráfico» (pt), com o artigo e o adjetivo no masculino
+    (r"\bas suas gráficas\b", "os seus gráficos"), (r"\ba sua gráfica\b", "o seu gráfico"),
+    (r"\bsuas gráficas\b", "seus gráficos"), (r"\bsua gráfica\b", "seu gráfico"),
+    (r"\bdas gráficas\b", "dos gráficos"), (r"\bda gráfica\b", "do gráfico"),
+    (r"\bnas gráficas\b", "nos gráficos"), (r"\bna gráfica\b", "no gráfico"),
+    (r"\bàs gráficas\b", "aos gráficos"), (r"\bà gráfica\b", "ao gráfico"),
+    (r"\bpelas gráficas\b", "pelos gráficos"), (r"\bpela gráfica\b", "pelo gráfico"),
+    (r"\bumas gráficas\b", "uns gráficos"), (r"\buma gráfica\b", "um gráfico"),
+    (r"\bestas gráficas\b", "estes gráficos"), (r"\besta gráfica\b", "este gráfico"),
+    (r"\bessas gráficas\b", "esses gráficos"), (r"\bessa gráfica\b", "esse gráfico"),
+    (r"\baquela gráfica\b", "aquele gráfico"), (r"\bcuja gráfica\b", "cujo gráfico"),
+    (r"\bcujas gráficas\b", "cujos gráficos"), (r"\bas gráficas\b", "os gráficos"), (r"\ba gráfica\b", "o gráfico"),
+    (r"\bgráficas\b", "gráficos"), (r"\bgráfica\b", "gráfico"),
+    (r"\b(gráficos?(?:\s+(?:é|está|fica|será|seria|foi|parece))?\s+(?:também\s+|então\s+|assim\s+)?)" + _PART + r"a(s?)\b", r"\1\2o\3"),
+    # «origem» é feminino em português
+    (r"\bdo origem\b", "da origem"), (r"\bno origem\b", "na origem"), (r"\bo origem\b", "a origem"),
+    (r"\bao origem\b", "à origem"), (r"\bpelo origem\b", "pela origem"),
+    # palavras que ficaram em espanhol (ou meio traduzidas)
+    (r"\becuaç(ão|ões)\b", r"equaç\1"), (r"\becuación\b", "equação"), (r"\becuaciones\b", "equações"),
+    (r"\bcuadrantes?\b", lambda m: "quadrante" + ("s" if m.group(0).endswith("s") else "")),
+    (r"\bcuadrados?\b", lambda m: "quadrado" + ("s" if m.group(0).endswith("s") else "")),
+    (r"\basíntota", "assíntota"), (r"\bacotad([oa]s?)\b", r"limitad\1"),
+    (r"\b[Pp]or tanto\b", lambda m: m.group(0)[0] + "ortanto"),
+    (r"\b(?:A|a) diferença d([oa]s?)\b", r"ao contrário d\1"),
+    (r"\bAl (?=\w+(?:ar|er|ir)\b)", "Ao "), (r"(?<=[a-zà-ú] )al (?=\w+(?:ar|er|ir)\b)", "ao "),
+    (r"(?<=[a-zà-ú,] )en(?= [a-zà-ú])", "em"),
+    (r"\bem a\b", "na"), (r"\bem o\b", "no"), (r"\bem as\b", "nas"), (r"\bem os\b", "nos"),
+    (r"\bse observa\b", "observa-se"), (r"\bse demonstra\b", "demonstra-se"), (r"\bse obtém\b", "obtém-se"),
+    (r"\bse deduz\b", "deduz-se"), (r"\bse verifica\b", "verifica-se"),
+    (r"\bfunción\b", "função"), (r"\bfunciones\b", "funções"), (r"\brecta\b", "reta"), (r"\brectas\b", "retas"),
+    (r"\bpendiente\b", "declive"), (r"\beje\b", "eixo"), (r"\bejes\b", "eixos"),
+    (r"\bpunto\b", "ponto"), (r"\bpuntos\b", "pontos"), (r"\blímite\b", "limite"), (r"\blímites\b", "limites"),
+    (r"\bentonces\b", "então"), (r"\btambién\b", "também"), (r"\babscisas?\b", lambda m: "abcissa" + ("s" if m.group(0).endswith("s") else "")),
+    (r"\bcociente\b", "quociente"), (r"\bcreciente\b", "crescente"), (r"\bdecreciente\b", "decrescente"),
+    (r"\bdesigualdad\b", "desigualdade"), (r"\bdesigualdades\b", "desigualdades"), (r"\braíz\b", "raiz"), (r"\braíces\b", "raízes"),
+    (r"\bcero\b", "zero"), (r"\bizquierda\b", "esquerda"), (r"\bderecha\b", "direita"),
+]
+
+
+def corrigir_es_pt(texto: str) -> str:
+    if not isinstance(texto, str):
+        return texto
+    for padrao, novo in _CORRECOES:
+        texto = padrao.sub(lambda m, n=novo: _manter_maiuscula(m, n(m) if callable(n) else m.expand(n)), texto)
+    return texto
+
+
+def _manter_maiuscula(m, novo: str) -> str:
+    if len(m.group(0)) > 1 and m.group(0).isupper():
+        return novo.upper()
+    return (novo[:1].upper() + novo[1:]) if m.group(0)[:1].isupper() and novo[:1].islower() else novo
+
+
+_CORRECOES = [(re.compile(p, 0 if p.startswith(r"\bAl ") or "(?<=" in p else re.I), n) for p, n in CORRECOES_ES_PT]
+
+# a correção vai também no sitecustomize, para valer dentro dos processos que o motor lança
+REMENDO_SAIDA = r'''
+import os
+import re
+if os.environ.get("TRADUTOR_CORRIGIR_ES_PT") and os.environ.get("TRADUTOR_MOTOR_PY"):
+    try:
+        import importlib.util as _u
+        _sp = _u.spec_from_file_location("_motor_correcoes", os.environ["TRADUTOR_MOTOR_PY"])
+        _mc = _u.module_from_spec(_sp); _sp.loader.exec_module(_mc)
+
+        def _rem_saida(mod, classe):
+            try:
+                m = __import__(mod, fromlist=[classe])
+                c = getattr(m, classe)
+                if not getattr(c, "_corrigido", False):
+                    antigo = c.do_translate
+                    c.do_translate = lambda self, text, *a, **k: _mc.corrigir_es_pt(antigo(self, text, *a, **k))
+                    # traduções antigas guardadas na cache do motor também passam pela correção
+                    if hasattr(c, "translate"):
+                        ant_t = c.translate
+                        c.translate = lambda self, text, *a, **k: _mc.corrigir_es_pt(ant_t(self, text, *a, **k))
+                    c._corrigido = True
+            except Exception:
+                pass
+        _rem_saida("pdf2zh_next.translator.translator_impl.google", "GoogleTranslator")
+        _rem_saida("pdf2zh_next.translator.translator_impl.bing", "BingTranslator")
+    except Exception:
+        pass
+'''
+
+
+def preparar_remendos(glossario: str = "", corrigir_es_pt: bool = False) -> None:
+    """Glossário antes de traduzir e/ou correções espanhol→português depois (Google e Bing)."""
+    import tempfile
+    pasta = Path(tempfile.gettempdir()) / "tradutor-glossario"
+    pasta.mkdir(exist_ok=True)
+    (pasta / "sitecustomize.py").write_text(REMENDO + "\n" + REMENDO_SAIDA)
+    if glossario:
+        os.environ["TRADUTOR_GLOSSARIO_GOOGLE"] = str(Path(glossario).resolve())
+    if corrigir_es_pt:
+        os.environ["TRADUTOR_CORRIGIR_ES_PT"] = "1"
+        os.environ["TRADUTOR_MOTOR_PY"] = str(Path(__file__).resolve())
+    os.environ["PYTHONPATH"] = str(pasta) + os.pathsep + os.environ.get("PYTHONPATH", "")
+    # e também neste processo (o motor pode traduzir aqui mesmo, sem lançar outros)
+    exec(compile(REMENDO + "\n" + REMENDO_SAIDA, "remendos", "exec"), {"__name__": "remendos"})
 
 
 def preparar_glossario_google(glossario: str) -> None:
@@ -235,8 +343,13 @@ def main():
               split=s.pdf.split_short_lines, dual=not s.pdf.no_dual)
         return 0
     logging.basicConfig(level=logging.WARNING)
-    if a.servico in ("google", "bing") and a.glossario and Path(a.glossario).exists():
-        preparar_glossario_google(a.glossario)
+    if a.servico in ("google", "bing"):
+        gl = a.glossario if a.glossario and Path(a.glossario).exists() else ""
+        es_pt = a.de.lower().startswith("es") and a.para.lower().startswith("pt")
+        if gl or es_pt:
+            preparar_remendos(gl, es_pt)
+            if es_pt:
+                dizer(tipo="etapa", texto="Correções espanhol→português ligadas")
     try:
         return asyncio.run(correr(args, a.entrada, a.glossario_livro))
     except Exception as e:  # noqa: BLE001
